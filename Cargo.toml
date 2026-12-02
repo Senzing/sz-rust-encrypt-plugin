@@ -2,7 +2,8 @@
 members = [
     "sz_common",
     "sz_aes_plugin",
-    "sz_dummy_plugin"
+    "sz_dummy_plugin",
+    "sz_pq_plugin"
 ]
 resolver = "3"
 
@@ -14,6 +15,8 @@ license = "Apache-2.0"
 sz_common = { path = "sz_common", version = "0.1.0" }
 aes = "0.9"
 cbc = "0.2"
+aes-gcm-siv = "0.12"
+ml-kem = { version = "0.3", features = ["getrandom"] }
 base64 = "0.23"
 zeroize = "1.8"
 thiserror = "2"

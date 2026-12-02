@@ -20,10 +20,11 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(RUST_TARGET_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../target/release)
     set(AES_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_aes_encrypt_plugin.so)
     set(DUMMY_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_dummy_encrypt_plugin.so)
+    set(PQ_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_pq_encrypt_plugin.so)
 
     # Custom command to build Rust libraries
     add_custom_command(
-        OUTPUT ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+        OUTPUT ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB}
         COMMAND cargo build --release --workspace
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
         COMMENT "Building Rust encryption plugins..."
@@ -31,7 +32,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
     # Create custom target for Rust builds
     add_custom_target(rust_plugins
-        DEPENDS ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+        DEPENDS ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB}
     )
 else()
     # When included from parent CMakeLists.txt, use parent's variables
@@ -68,6 +69,8 @@ endfunction()
 # Create test executables
 add_plugin_test(test_aes test_aes_plugin.c ${AES_PLUGIN_LIB})
 add_plugin_test(test_dummy test_dummy_plugin.c ${DUMMY_PLUGIN_LIB})
+# Needs SZ_PQ_DECAP_KEY / SZ_PQ_WRAPPED_KEY from sz_pq_keytool, so not in run_tests.
+add_plugin_test(test_pq test_pq_plugin.c ${PQ_PLUGIN_LIB})
 
 # Target to run all tests
 add_custom_target(run_tests

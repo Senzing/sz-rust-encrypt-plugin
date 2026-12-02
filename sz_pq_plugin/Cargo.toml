@@ -1,0 +1,23 @@
+[package]
+name = "sz_pq_plugin"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+rust-version = "1.87" # ml-kem 0.3.4, ctutils >= 0.4.4 (RUSTSEC-2026-0385)
+description = "Post-quantum encryption plugin for Senzing: AES-256-GCM-SIV data encryption with an ML-KEM-768 wrapped key"
+
+[lib]
+name = "sz_pq_encrypt_plugin"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "sz_pq_keytool"
+path = "src/bin/sz_pq_keytool.rs"
+
+[dependencies]
+sz_common = { workspace = true }
+aes-gcm-siv = { workspace = true }
+ml-kem = { workspace = true }
+base64 = { workspace = true }
+zeroize = { workspace = true }
+libc = { workspace = true }
