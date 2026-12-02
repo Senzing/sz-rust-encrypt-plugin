@@ -1,7 +1,7 @@
 //! Key tool for the post-quantum encryption plugin.
 //!
 //! ```text
-//! sz_pq_keytool keygen                # new ML-KEM-768 key pair
+//! sz_pq_keytool keygen                # new ML-KEM-1024 key pair
 //! sz_pq_keytool wrap <ENCAP_KEY>      # wrap a NEW random data key to that public key
 //! sz_pq_keytool rewrap <ENCAP_KEY>    # re-wrap the CURRENT data key to a new public key
 //! ```

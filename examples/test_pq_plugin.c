@@ -27,7 +27,7 @@ extern int64_t G2Encryption_DecryptDataFieldDeterministic(const char*, size_t, c
 typedef int64_t (*FieldFn)(const char*, size_t, char*, size_t, size_t*, char*, size_t, size_t*);
 
 #define BUF 1024
-#define EXPECTED_SIGNATURE "AES256GCMSIV_MLKEM768_v1"
+#define EXPECTED_SIGNATURE "AES256GCMSIV_MLKEM1024_v1"
 
 static char err[BUF];
 static size_t err_size;
@@ -80,7 +80,7 @@ int main(void) {
   }
 
   err_size = 0;
-  check(G2Encryption_InitPlugin(NULL, err, sizeof(err), &err_size) == 0, "init (ML-KEM-768 unwrap)");
+  check(G2Encryption_InitPlugin(NULL, err, sizeof(err), &err_size) == 0, "init (ML-KEM-1024 unwrap)");
   if (failures) return 1;
 
   char sig[256] = "";

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 rust-version.workspace = true
-description = "Post-quantum encryption plugin for Senzing: AES-256-GCM-SIV data encryption with an ML-KEM-768 wrapped key"
+description = "Post-quantum encryption plugin for Senzing: AES-256-GCM-SIV data encryption with an ML-KEM-1024 wrapped key"
 
 [lib]
 name = "sz_pq_encrypt_plugin"

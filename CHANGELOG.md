@@ -10,11 +10,11 @@ All notable changes to this project will be documented in this file.
   Fields are PKCS#7-padded to 16-byte blocks and encrypted with
   AES-256-GCM-SIV (RFC 8452): random nonce for `encrypt`, fixed nonce for
   `encrypt_deterministic`. The 256-bit data key is delivered wrapped with
-  ML-KEM-768 (FIPS 203) via `SZ_PQ_DECAP_KEY` / `SZ_PQ_WRAPPED_KEY`. Signature
-  `AES256GCMSIV_MLKEM768_v1` (fits the engine's `SYS_VARS.VAR_VALUE VARCHAR(25)`).
+  ML-KEM-1024 (FIPS 203) via `SZ_PQ_DECAP_KEY` / `SZ_PQ_WRAPPED_KEY`. Signature
+  `AES256GCMSIV_MLKEM1024_v1` (fits the engine's `SYS_VARS.VAR_VALUE VARCHAR(25)`).
   Key material is wiped on drop (`zeroize` features of `ml-kem`, `aes`,
   `aes-gcm-siv` and `polyval`).
-- `sz_pq_keytool`: `keygen` (ML-KEM-768 key pair), `wrap` (wrap a new random
+- `sz_pq_keytool`: `keygen` (ML-KEM-1024 key pair), `wrap` (wrap a new random
   data key) and `rewrap` (re-wrap the current data key to a new key pair).
 - `examples/test_pq_plugin.c`: end-to-end C test of the post-quantum plugin,
   built by both the root and `examples/` CMake projects (`test_pq`).

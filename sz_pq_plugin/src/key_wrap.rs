@@ -1,14 +1,14 @@
-//! ML-KEM-768 (FIPS 203) wrapping of the 256-bit data key.
+//! ML-KEM-1024 (FIPS 203) wrapping of the 256-bit data key.
 //!
 //! The data key never travels or rests in the clear. An operator generates an
-//! ML-KEM-768 key pair once; anyone holding only the public *encapsulation*
+//! ML-KEM-1024 key pair once; anyone holding only the public *encapsulation*
 //! key can wrap a data key, and only the holder of the *decapsulation* key
 //! (the plugin at init time) can unwrap it.
 //!
 //! Wrapped-key layout (`WRAPPED_KEY_LEN` bytes):
 //!
 //! ```text
-//! ML-KEM-768 ciphertext (1088) || AES-256-GCM-SIV(shared secret, data key) (32 + 16 tag)
+//! ML-KEM-1024 ciphertext (1568) || AES-256-GCM-SIV(shared secret, data key) (32 + 16 tag)
 //! ```
 //!
 //! The KEM shared secret is fresh per wrap, so the key-wrap AEAD uses a fixed
@@ -17,7 +17,7 @@
 use aes_gcm_siv::aead::{Aead, KeyInit, Payload};
 use aes_gcm_siv::{Aes256GcmSiv, Nonce};
 use ml_kem::kem::{Decapsulate, Encapsulate, Kem, KeyExport, TryKeyInit};
-use ml_kem::{MlKem768, Seed};
+use ml_kem::{MlKem1024, Seed};
 use sz_common::{EncryptionError, Result};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -25,10 +25,10 @@ use zeroize::{Zeroize, Zeroizing};
 pub const DATA_KEY_LEN: usize = 32;
 /// Size of an ML-KEM decapsulation key seed (FIPS 203 `d || z`).
 pub const DECAP_SEED_LEN: usize = 64;
-/// Size of an ML-KEM-768 encapsulation (public) key.
-pub const ENCAP_KEY_LEN: usize = 1184;
-/// Size of an ML-KEM-768 ciphertext.
-pub const KEM_CT_LEN: usize = 1088;
+/// Size of an ML-KEM-1024 encapsulation (public) key.
+pub const ENCAP_KEY_LEN: usize = 1568;
+/// Size of an ML-KEM-1024 ciphertext.
+pub const KEM_CT_LEN: usize = 1568;
 /// AES-GCM-SIV authentication tag size.
 pub const TAG_LEN: usize = 16;
 /// Size of a wrapped data key.
@@ -36,8 +36,8 @@ pub const WRAPPED_KEY_LEN: usize = KEM_CT_LEN + DATA_KEY_LEN + TAG_LEN;
 
 const WRAP_LABEL: &[u8] = b"sz_pq_plugin/v1/data-key-wrap";
 
-type EncapsulationKey = ml_kem::EncapsulationKey<MlKem768>;
-type DecapsulationKey = ml_kem::DecapsulationKey<MlKem768>;
+type EncapsulationKey = ml_kem::EncapsulationKey<MlKem1024>;
+type DecapsulationKey = ml_kem::DecapsulationKey<MlKem1024>;
 
 fn wrap_aad(kem_ct: &[u8]) -> Vec<u8> {
     let mut aad = Vec::with_capacity(WRAP_LABEL.len() + kem_ct.len());
@@ -52,12 +52,12 @@ fn init_error(message: impl Into<String>) -> EncryptionError {
     }
 }
 
-/// Generate a new ML-KEM-768 key pair.
+/// Generate a new ML-KEM-1024 key pair.
 ///
 /// Returns `(decapsulation seed, encapsulation key)`. The seed is the private
 /// key; keep it secret.
 pub fn generate_keypair() -> Result<(Zeroizing<Vec<u8>>, Vec<u8>)> {
-    let (dk, ek) = MlKem768::generate_keypair();
+    let (dk, ek) = MlKem1024::generate_keypair();
     let mut seed = dk
         .to_seed()
         .ok_or_else(|| init_error("Generated ML-KEM key has no seed"))?;
@@ -84,7 +84,7 @@ pub fn wrap_data_key(encap_key: &[u8], data_key: &[u8; DATA_KEY_LEN]) -> Result<
         )));
     }
     let ek = EncapsulationKey::new_from_slice(encap_key)
-        .map_err(|_| init_error("Invalid ML-KEM-768 encapsulation key"))?;
+        .map_err(|_| init_error("Invalid ML-KEM-1024 encapsulation key"))?;
     let (kem_ct, mut shared) = ek.encapsulate();
 
     let cipher = Aes256GcmSiv::new(&shared);
@@ -106,7 +106,7 @@ pub fn wrap_data_key(encap_key: &[u8], data_key: &[u8; DATA_KEY_LEN]) -> Result<
     Ok(wrapped)
 }
 
-/// Unwrap a data key using the ML-KEM-768 decapsulation seed.
+/// Unwrap a data key using the ML-KEM-1024 decapsulation seed.
 pub fn unwrap_data_key(decap_seed: &[u8], wrapped: &[u8]) -> Result<Zeroizing<[u8; DATA_KEY_LEN]>> {
     if decap_seed.len() != DECAP_SEED_LEN {
         return Err(init_error(format!(
@@ -127,7 +127,7 @@ pub fn unwrap_data_key(decap_seed: &[u8], wrapped: &[u8]) -> Result<Zeroizing<[u
     let (kem_ct, sealed) = wrapped.split_at(KEM_CT_LEN);
     let mut shared = dk
         .decapsulate_slice(kem_ct)
-        .map_err(|_| init_error("Invalid ML-KEM-768 ciphertext"))?;
+        .map_err(|_| init_error("Invalid ML-KEM-1024 ciphertext"))?;
     let cipher = Aes256GcmSiv::new(&shared);
     shared.as_mut_slice().zeroize();
 

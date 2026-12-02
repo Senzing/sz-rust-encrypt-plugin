@@ -1,4 +1,4 @@
-//! AES-256-GCM-SIV (RFC 8452) field encryption with an ML-KEM-768 wrapped key.
+//! AES-256-GCM-SIV (RFC 8452) field encryption with an ML-KEM-1024 wrapped key.
 //!
 //! Plaintext is PKCS#7-padded to a 16-byte multiple before sealing, so the
 //! stored length reveals only the length rounded up to 16 bytes (as with the
@@ -25,9 +25,9 @@ use sz_common::{
 };
 use zeroize::Zeroizing;
 
-/// Environment variable holding the hex ML-KEM-768 decapsulation key seed.
+/// Environment variable holding the hex ML-KEM-1024 decapsulation key seed.
 pub const ENV_DECAP_KEY: &str = "SZ_PQ_DECAP_KEY";
-/// Environment variable holding the hex ML-KEM-768 wrapped data key.
+/// Environment variable holding the hex ML-KEM-1024 wrapped data key.
 pub const ENV_WRAPPED_KEY: &str = "SZ_PQ_WRAPPED_KEY";
 
 const NONCE_LEN: usize = 12;
