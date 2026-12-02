@@ -1,26 +1,28 @@
 //! Key tool for the post-quantum encryption plugin.
 //!
 //! ```text
-//! sz_pq_keytool keygen              # new ML-KEM-768 key pair
-//! sz_pq_keytool wrap <ENCAP_KEY>    # wrap a new random data key to that public key
+//! sz_pq_keytool keygen                # new ML-KEM-768 key pair
+//! sz_pq_keytool wrap <ENCAP_KEY>      # wrap a NEW random data key to that public key
+//! sz_pq_keytool rewrap <ENCAP_KEY>    # re-wrap the CURRENT data key to a new public key
 //! ```
 //!
-//! `wrap` uses `SZ_PQ_DATA_KEY` (64 hex chars) instead of a random data key
-//! when it is set, e.g. to re-wrap an existing data key to a new key pair.
+//! `rewrap` reads the current `SZ_PQ_DECAP_KEY` and `SZ_PQ_WRAPPED_KEY` from
+//! the environment, so existing data stays readable after a key-pair rotation.
 
 use std::process::ExitCode;
 use sz_common::parse_hex_string;
 use sz_pq_encrypt_plugin::key_wrap::{
-    DATA_KEY_LEN, generate_data_key, generate_keypair, to_hex, wrap_data_key,
+    DATA_KEY_LEN, generate_data_key, generate_keypair, to_hex, unwrap_data_key, wrap_data_key,
 };
 use sz_pq_encrypt_plugin::{ENV_DECAP_KEY, ENV_WRAPPED_KEY};
 use zeroize::Zeroizing;
 
-const ENV_DATA_KEY: &str = "SZ_PQ_DATA_KEY";
-
 fn usage() -> ExitCode {
     eprintln!("usage: sz_pq_keytool keygen");
-    eprintln!("       sz_pq_keytool wrap <ENCAP_KEY_HEX>   (optional {ENV_DATA_KEY} env)");
+    eprintln!("       sz_pq_keytool wrap <ENCAP_KEY_HEX>");
+    eprintln!(
+        "       sz_pq_keytool rewrap <NEW_ENCAP_KEY_HEX>   (needs current {ENV_DECAP_KEY}, {ENV_WRAPPED_KEY})"
+    );
     ExitCode::from(2)
 }
 
@@ -28,33 +30,40 @@ fn keygen() -> Result<(), String> {
     let (seed, ek) = generate_keypair().map_err(|e| e.to_string())?;
     println!("# Private: give only to the Senzing process that loads the plugin.");
     println!("{ENV_DECAP_KEY}={}", Zeroizing::new(to_hex(&seed)).as_str());
-    println!("# Public: use with `sz_pq_keytool wrap`.");
+    println!("# Public: use with `sz_pq_keytool wrap` or `rewrap`.");
     println!("SZ_PQ_ENCAP_KEY={}", to_hex(&ek));
     Ok(())
 }
 
-fn data_key() -> Result<Zeroizing<[u8; DATA_KEY_LEN]>, String> {
-    let Ok(hex) = std::env::var(ENV_DATA_KEY).map(Zeroizing::new) else {
-        return Ok(generate_data_key());
-    };
-    let bytes = Zeroizing::new(parse_hex_string(&hex, ENV_DATA_KEY).map_err(|e| e.to_string())?);
-    let mut key = Zeroizing::new([0u8; DATA_KEY_LEN]);
-    if bytes.len() != DATA_KEY_LEN {
-        return Err(format!(
-            "{ENV_DATA_KEY} must be {} hex characters",
-            DATA_KEY_LEN * 2
-        ));
-    }
-    key.copy_from_slice(&bytes);
-    Ok(key)
+fn env_hex(name: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+    let hex = std::env::var(name)
+        .map(Zeroizing::new)
+        .map_err(|e| format!("{name}: {e}"))?;
+    parse_hex_string(&hex, name)
+        .map(Zeroizing::new)
+        .map_err(|e| e.to_string())
+}
+
+fn print_wrapped(encap_hex: &str, data_key: &[u8; DATA_KEY_LEN]) -> Result<(), String> {
+    let ek = parse_hex_string(encap_hex, "ENCAP_KEY").map_err(|e| e.to_string())?;
+    let wrapped = wrap_data_key(&ek, data_key).map_err(|e| e.to_string())?;
+    println!("{ENV_WRAPPED_KEY}={}", to_hex(&wrapped));
+    Ok(())
 }
 
 fn wrap(encap_hex: &str) -> Result<(), String> {
-    let ek = parse_hex_string(encap_hex, "ENCAP_KEY").map_err(|e| e.to_string())?;
-    let key = data_key()?;
-    let wrapped = wrap_data_key(&ek, &key).map_err(|e| e.to_string())?;
-    println!("{ENV_WRAPPED_KEY}={}", to_hex(&wrapped));
-    Ok(())
+    eprintln!(
+        "note: wrapping a NEW random data key. Wrap once and give every Senzing \
+         process the same {ENV_WRAPPED_KEY}; use `rewrap` to rotate the key pair."
+    );
+    print_wrapped(encap_hex, &generate_data_key())
+}
+
+fn rewrap(new_encap_hex: &str) -> Result<(), String> {
+    let seed = env_hex(ENV_DECAP_KEY)?;
+    let wrapped = env_hex(ENV_WRAPPED_KEY)?;
+    let data_key = unwrap_data_key(&seed, &wrapped).map_err(|e| e.to_string())?;
+    print_wrapped(new_encap_hex, &data_key)
 }
 
 fn main() -> ExitCode {
@@ -67,6 +76,7 @@ fn main() -> ExitCode {
     {
         ["keygen"] => keygen(),
         ["wrap", encap_hex] => wrap(encap_hex),
+        ["rewrap", encap_hex] => rewrap(encap_hex),
         _ => return usage(),
     };
     match result {

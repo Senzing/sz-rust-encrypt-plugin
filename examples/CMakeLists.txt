@@ -70,7 +70,10 @@ endfunction()
 add_plugin_test(test_aes test_aes_plugin.c ${AES_PLUGIN_LIB})
 add_plugin_test(test_dummy test_dummy_plugin.c ${DUMMY_PLUGIN_LIB})
 # Needs SZ_PQ_DECAP_KEY / SZ_PQ_WRAPPED_KEY from sz_pq_keytool, so not in run_tests.
-add_plugin_test(test_pq test_pq_plugin.c ${PQ_PLUGIN_LIB})
+# Guarded: a parent project that only defines the AES/dummy paths still configures.
+if(PQ_PLUGIN_LIB)
+    add_plugin_test(test_pq test_pq_plugin.c ${PQ_PLUGIN_LIB})
+endif()
 
 # Target to run all tests
 add_custom_target(run_tests
@@ -80,11 +83,11 @@ add_custom_target(run_tests
 
 # Installation rules (when used standalone)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    install(TARGETS test_aes test_dummy
+    install(TARGETS test_aes test_dummy test_pq
         RUNTIME DESTINATION bin
     )
 
-    install(FILES ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+    install(FILES ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB}
         DESTINATION lib
     )
 endif()

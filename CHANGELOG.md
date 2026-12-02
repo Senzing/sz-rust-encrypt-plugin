@@ -7,13 +7,17 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - `sz_pq_plugin` (`libsz_pq_encrypt_plugin`): post-quantum encryption plugin.
-  Fields are encrypted with AES-256-GCM-SIV (RFC 8452): random nonce for
-  `encrypt`, fixed nonce for `encrypt_deterministic`. The 256-bit data key is
-  delivered wrapped with ML-KEM-768 (FIPS 203) via `SZ_PQ_DECAP_KEY` /
-  `SZ_PQ_WRAPPED_KEY`. Signature `AES256_GCM_SIV_MLKEM768_v1.0`.
-- `sz_pq_keytool`: `keygen` (ML-KEM-768 key pair) and `wrap` (wrap a random
-  or supplied data key to an encapsulation key).
-- `examples/test_pq_plugin.c`: end-to-end C test of the post-quantum plugin.
+  Fields are PKCS#7-padded to 16-byte blocks and encrypted with
+  AES-256-GCM-SIV (RFC 8452): random nonce for `encrypt`, fixed nonce for
+  `encrypt_deterministic`. The 256-bit data key is delivered wrapped with
+  ML-KEM-768 (FIPS 203) via `SZ_PQ_DECAP_KEY` / `SZ_PQ_WRAPPED_KEY`. Signature
+  `AES256GCMSIV_MLKEM768_v1` (fits the engine's `SYS_VARS.VAR_VALUE VARCHAR(25)`).
+  Key material is wiped on drop (`zeroize` features of `ml-kem`, `aes`,
+  `aes-gcm-siv` and `polyval`).
+- `sz_pq_keytool`: `keygen` (ML-KEM-768 key pair), `wrap` (wrap a new random
+  data key) and `rewrap` (re-wrap the current data key to a new key pair).
+- `examples/test_pq_plugin.c`: end-to-end C test of the post-quantum plugin,
+  built by both the root and `examples/` CMake projects (`test_pq`).
 
 ### Changed
 

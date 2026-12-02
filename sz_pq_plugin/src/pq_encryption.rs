@@ -1,10 +1,14 @@
 //! AES-256-GCM-SIV (RFC 8452) field encryption with an ML-KEM-768 wrapped key.
 //!
+//! Plaintext is PKCS#7-padded to a 16-byte multiple before sealing, so the
+//! stored length reveals only the length rounded up to 16 bytes (as with the
+//! AES-256-CBC plugin), not the exact length.
+//!
 //! Field formats (after the `ENC:` prefix, base64):
 //!
 //! - deterministic: `ciphertext || tag` under a fixed zero nonce. GCM-SIV is
-//!   nonce-misuse resistant, so a fixed nonce leaks only plaintext equality,
-//!   which is exactly what hashed / indexed fields need.
+//!   nonce-misuse resistant, so the fixed nonce adds only plaintext equality to
+//!   what is revealed, which is exactly what hashed / indexed fields need.
 //! - non-deterministic: `nonce (12) || ciphertext || tag` with a random nonce.
 //!
 //! Each mode uses its own associated data, so a value from one mode never
@@ -28,6 +32,7 @@ pub const ENV_WRAPPED_KEY: &str = "SZ_PQ_WRAPPED_KEY";
 
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
+const PAD_BLOCK: usize = 16;
 const AAD_DETERMINISTIC: &[u8] = b"sz_pq_plugin/v1/deterministic";
 const AAD_RANDOMIZED: &[u8] = b"sz_pq_plugin/v1/randomized";
 
@@ -72,28 +77,53 @@ impl PqEncryption {
         Ok(Aes256GcmSiv::new((&**key).into()))
     }
 
+    /// PKCS#7-pad to a `PAD_BLOCK` multiple (always adds 1..=16 bytes).
+    fn pad(plaintext: &str) -> Vec<u8> {
+        let bytes = plaintext.as_bytes();
+        let pad_len = PAD_BLOCK - bytes.len() % PAD_BLOCK;
+        let mut padded = Vec::with_capacity(bytes.len() + pad_len);
+        padded.extend_from_slice(bytes);
+        padded.resize(bytes.len() + pad_len, pad_len as u8);
+        padded
+    }
+
+    /// Remove PKCS#7 padding from authenticated plaintext.
+    fn unpad(mut padded: Vec<u8>) -> Result<Vec<u8>> {
+        let invalid = || EncryptionError::DecryptionFailed {
+            message: "Invalid padding".to_string(),
+        };
+        let pad_len = usize::from(*padded.last().ok_or_else(invalid)?);
+        if pad_len == 0 || pad_len > PAD_BLOCK || pad_len > padded.len() {
+            return Err(invalid());
+        }
+        let data_len = padded.len() - pad_len;
+        if padded[data_len..]
+            .iter()
+            .any(|&b| usize::from(b) != pad_len)
+        {
+            return Err(invalid());
+        }
+        padded.truncate(data_len);
+        Ok(padded)
+    }
+
     fn seal(&self, nonce: &Nonce, aad: &[u8], plaintext: &str) -> Result<Vec<u8>> {
+        let padded = Self::pad(plaintext);
         self.cipher()?
-            .encrypt(
-                nonce,
-                Payload {
-                    msg: plaintext.as_bytes(),
-                    aad,
-                },
-            )
+            .encrypt(nonce, Payload { msg: &padded, aad })
             .map_err(|_| EncryptionError::EncryptionFailed {
                 message: "AES-GCM-SIV encryption failed".to_string(),
             })
     }
 
     fn open(&self, nonce: &Nonce, aad: &[u8], sealed: &[u8]) -> Result<String> {
-        let plain = self
+        let padded = self
             .cipher()?
             .decrypt(nonce, Payload { msg: sealed, aad })
             .map_err(|_| EncryptionError::DecryptionFailed {
                 message: "Authentication failed (wrong key or corrupted data)".to_string(),
             })?;
-        String::from_utf8(plain).map_err(|_| EncryptionError::DecryptionFailed {
+        String::from_utf8(Self::unpad(padded)?).map_err(|_| EncryptionError::DecryptionFailed {
             message: "Decrypted data is not valid UTF-8".to_string(),
         })
     }
@@ -153,7 +183,9 @@ impl EncryptionProvider for PqEncryption {
         if plaintext.is_empty() {
             return Ok(add_encryption_prefix(""));
         }
-        let nonce = Nonce::generate();
+        let nonce = Nonce::try_generate().map_err(|_| EncryptionError::EncryptionFailed {
+            message: "System random number generator failed".to_string(),
+        })?;
         let sealed = self.seal(&nonce, AAD_RANDOMIZED, plaintext)?;
         let mut out = Vec::with_capacity(NONCE_LEN + sealed.len());
         out.extend_from_slice(&nonce);
@@ -170,19 +202,18 @@ impl EncryptionProvider for PqEncryption {
     }
 
     fn decrypt(&self, ciphertext: &str) -> Result<String> {
-        let Some(bytes) = Self::decode(ciphertext, NONCE_LEN + TAG_LEN)? else {
+        let Some(bytes) = Self::decode(ciphertext, NONCE_LEN + PAD_BLOCK + TAG_LEN)? else {
             return Ok(String::new());
         };
         let (nonce, sealed) = bytes.split_at(NONCE_LEN);
-        self.open(
-            &Nonce::try_from(nonce).unwrap_or_default(),
-            AAD_RANDOMIZED,
-            sealed,
-        )
+        let nonce = Nonce::try_from(nonce).map_err(|_| EncryptionError::DecryptionFailed {
+            message: "Invalid nonce length".to_string(),
+        })?;
+        self.open(&nonce, AAD_RANDOMIZED, sealed)
     }
 
     fn decrypt_deterministic(&self, ciphertext: &str) -> Result<String> {
-        let Some(bytes) = Self::decode(ciphertext, TAG_LEN)? else {
+        let Some(bytes) = Self::decode(ciphertext, PAD_BLOCK + TAG_LEN)? else {
             return Ok(String::new());
         };
         self.open(&Nonce::default(), AAD_DETERMINISTIC, &bytes)
@@ -246,14 +277,65 @@ mod tests {
     }
 
     #[test]
-    fn test_ciphertext_sizes() {
+    fn test_ciphertext_sizes_hide_exact_length() {
         let p = provider();
-        let s = "x".repeat(20);
-        // ENC: + base64(20 + 16 tag) = 4 + 48
-        assert_eq!(p.encrypt_deterministic(&s).unwrap().len(), 52);
-        // ENC: + base64(12 nonce + 20 + 16 tag) = 4 + 64
-        assert_eq!(p.encrypt(&s).unwrap().len(), 68);
+        // 20 bytes pads to 32: ENC: + base64(32 + 16 tag) = 4 + 64
+        assert_eq!(p.encrypt_deterministic(&"x".repeat(20)).unwrap().len(), 68);
+        // ENC: + base64(12 nonce + 32 + 16 tag) = 4 + 80
+        assert_eq!(p.encrypt(&"x".repeat(20)).unwrap().len(), 84);
+        // Lengths 1..=15 all pad to one block, so they store the same size.
+        let one = p.encrypt_deterministic("MALE").unwrap().len();
+        assert_eq!(p.encrypt_deterministic("FEMALE").unwrap().len(), one);
+        assert_eq!(
+            p.encrypt("MALE").unwrap().len(),
+            p.encrypt("FEMALE").unwrap().len()
+        );
+        // A 16-byte value gets a full block of padding.
+        assert_eq!(p.encrypt_deterministic(&"x".repeat(16)).unwrap().len(), 68);
     }
+
+    #[test]
+    fn test_padding_round_trip_at_block_edges() {
+        let p = provider();
+        for n in [1, 15, 16, 17, 31, 32, 33] {
+            let s = "y".repeat(n);
+            assert_eq!(p.decrypt(&p.encrypt(&s).unwrap()).unwrap(), s, "len {n}");
+            let d = p.encrypt_deterministic(&s).unwrap();
+            assert_eq!(p.decrypt_deterministic(&d).unwrap(), s, "len {n}");
+        }
+    }
+
+    #[test]
+    fn test_unpad_rejects_bad_padding() {
+        assert!(PqEncryption::unpad(vec![]).is_err());
+        assert!(PqEncryption::unpad(vec![b'a'; 16]).is_err()); // pad byte 0x61 > 16
+        assert!(PqEncryption::unpad([vec![b'a'; 15], vec![0]].concat()).is_err());
+        assert!(PqEncryption::unpad([vec![b'a'; 14], vec![1, 2]].concat()).is_err());
+        assert_eq!(
+            PqEncryption::unpad([b"ab".to_vec(), vec![14; 14]].concat()).unwrap(),
+            b"ab"
+        );
+    }
+
+    /// Fixed-key known answer: pins the deterministic field format, so a
+    /// format change (which would orphan stored data) fails this test.
+    #[test]
+    fn test_deterministic_known_answer() {
+        let mut p = PqEncryption::new();
+        let mut key = [0u8; DATA_KEY_LEN];
+        for (i, b) in key.iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        p.key = Some(Zeroizing::new(key));
+        let enc = p.encrypt_deterministic("John Smith").unwrap();
+        assert_eq!(enc, KNOWN_DETERMINISTIC);
+        assert_eq!(
+            p.decrypt_deterministic(KNOWN_DETERMINISTIC).unwrap(),
+            "John Smith"
+        );
+    }
+
+    const KNOWN_DETERMINISTIC: &str = "ENC:8+eIe77y7LU1rNJTre6/IKZR41FIM4tFzSmfZekDkJ4=";
 
     #[test]
     fn test_modes_do_not_cross_decrypt() {

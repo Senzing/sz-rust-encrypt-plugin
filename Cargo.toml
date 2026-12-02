@@ -15,8 +15,9 @@ license = "Apache-2.0"
 sz_common = { path = "sz_common", version = "0.1.0" }
 aes = "0.9"
 cbc = "0.2"
-aes-gcm-siv = "0.12"
-ml-kem = { version = "0.3", features = ["getrandom"] }
+aes-gcm-siv = { version = "0.12", features = ["zeroize"] }
+ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
+polyval = { version = "0.7", default-features = false, features = ["zeroize"] }
 base64 = "0.23"
 zeroize = "1.9"
 thiserror = "2"

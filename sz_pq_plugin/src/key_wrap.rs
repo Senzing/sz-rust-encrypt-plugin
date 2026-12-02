@@ -58,19 +58,21 @@ fn init_error(message: impl Into<String>) -> EncryptionError {
 /// key; keep it secret.
 pub fn generate_keypair() -> Result<(Zeroizing<Vec<u8>>, Vec<u8>)> {
     let (dk, ek) = MlKem768::generate_keypair();
-    let seed = dk
+    let mut seed = dk
         .to_seed()
         .ok_or_else(|| init_error("Generated ML-KEM key has no seed"))?;
     let seed_bytes = Zeroizing::new(seed.to_vec());
+    seed.as_mut_slice().zeroize();
     Ok((seed_bytes, ek.to_bytes().to_vec()))
 }
 
 /// Generate a random 256-bit data key.
 pub fn generate_data_key() -> Zeroizing<[u8; DATA_KEY_LEN]> {
     use aes_gcm_siv::aead::{Generate, Key};
-    let key = Key::<Aes256GcmSiv>::generate();
+    let mut key = Key::<Aes256GcmSiv>::generate();
     let mut out = Zeroizing::new([0u8; DATA_KEY_LEN]);
     out.copy_from_slice(&key);
+    key.as_mut_slice().zeroize();
     out
 }
 
