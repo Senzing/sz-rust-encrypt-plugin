@@ -15,6 +15,11 @@ All notable changes to this project will be documented in this file.
   or supplied data key to an encapsulation key).
 - `examples/test_pq_plugin.c`: end-to-end C test of the post-quantum plugin.
 
+### Changed
+
+- Workspace `rust-version` 1.85 → 1.89 (required by `aes` 0.9.4); all
+  dependencies updated to latest, `ctutils` 0.4.8 for RUSTSEC-2026-0385.
+
 ## [0.6.0] - 2026-05-02
 
 ### Added
