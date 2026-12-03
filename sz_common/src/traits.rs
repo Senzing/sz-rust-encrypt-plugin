@@ -91,11 +91,14 @@ pub trait EncryptionProvider: Send + Sync {
     ///
     /// The signature identifies the encryption algorithm and version, allowing
     /// Senzing to validate compatibility between different plugin instances.
+    /// It may also depend on the configured key (e.g. a key check value), so a
+    /// plugin instance holding a different key is rejected. The engine stores
+    /// it in `SYS_VARS.VAR_VALUE VARCHAR(25)`, so keep it to 25 characters.
     ///
     /// # Returns
     ///
-    /// A static string identifying the encryption algorithm and version.
-    fn signature(&self) -> &'static str;
+    /// A string identifying the encryption algorithm and version.
+    fn signature(&self) -> &str;
 
     /// Encrypt plaintext using non-deterministic encryption.
     ///

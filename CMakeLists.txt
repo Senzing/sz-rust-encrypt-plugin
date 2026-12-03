@@ -15,12 +15,14 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Rust plugin library paths
 set(RUST_TARGET_DIR ${CMAKE_SOURCE_DIR}/target/release)
-set(AES_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_aes_encrypt_plugin.so)
-set(DUMMY_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_dummy_encrypt_plugin.so)
+set(AES_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_aes_encrypt_plugin${CMAKE_SHARED_LIBRARY_SUFFIX})
+set(DUMMY_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_dummy_encrypt_plugin${CMAKE_SHARED_LIBRARY_SUFFIX})
+set(PQ_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_pq_encrypt_plugin${CMAKE_SHARED_LIBRARY_SUFFIX})
+set(PQ_KEYTOOL ${RUST_TARGET_DIR}/sz_pq_keytool${CMAKE_EXECUTABLE_SUFFIX})
 
 # Custom command to build Rust libraries
 add_custom_command(
-    OUTPUT ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+    OUTPUT ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB} ${PQ_KEYTOOL}
     COMMAND cargo build --release --workspace
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     COMMENT "Building Rust encryption plugins..."
@@ -28,7 +30,7 @@ add_custom_command(
 
 # Create custom target for Rust builds
 add_custom_target(rust_plugins
-    DEPENDS ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+    DEPENDS ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB} ${PQ_KEYTOOL}
 )
 
 # Find required libraries (if any)
@@ -79,6 +81,25 @@ set_target_properties(test_dummy PROPERTIES
 # Add dependency on Rust build
 add_dependencies(test_dummy rust_plugins)
 
+# Post-quantum Plugin Test Executable (run_pq_test gives it throwaway keys
+# from sz_pq_keytool via examples/run_test_pq.sh)
+add_executable(test_pq
+    examples/test_pq_plugin.c
+)
+
+target_link_libraries(test_pq
+    ${PQ_PLUGIN_LIB}
+)
+
+target_link_directories(test_pq PRIVATE ${RUST_TARGET_DIR})
+
+set_target_properties(test_pq PROPERTIES
+    INSTALL_RPATH ${RUST_TARGET_DIR}
+    BUILD_WITH_INSTALL_RPATH ON
+)
+
+add_dependencies(test_pq rust_plugins)
+
 # Custom targets for running tests
 add_custom_target(run_aes_test
     COMMAND $<TARGET_FILE:test_aes>
@@ -94,8 +115,15 @@ add_custom_target(run_dummy_test
     COMMENT "Running Dummy plugin test..."
 )
 
+add_custom_target(run_pq_test
+    COMMAND sh ${CMAKE_SOURCE_DIR}/examples/run_test_pq.sh ${PQ_KEYTOOL} $<TARGET_FILE:test_pq>
+    DEPENDS test_pq
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    COMMENT "Running post-quantum plugin test with throwaway keys..."
+)
+
 add_custom_target(run_all_tests
-    DEPENDS run_aes_test run_dummy_test
+    DEPENDS run_aes_test run_dummy_test run_pq_test
     COMMENT "Running all plugin tests..."
 )
 
@@ -106,10 +134,14 @@ message(STATUS "Rust target directory: ${RUST_TARGET_DIR}")
 message(STATUS "Output directory: ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 
 # Installation rules (optional)
-install(TARGETS test_aes test_dummy
+install(TARGETS test_aes test_dummy test_pq
     RUNTIME DESTINATION bin
 )
 
-install(FILES ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+install(FILES ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB}
     DESTINATION lib
+)
+
+install(PROGRAMS ${PQ_KEYTOOL} examples/run_test_pq.sh
+    DESTINATION bin
 )

@@ -4,6 +4,46 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `sz_pq_plugin` (`libsz_pq_encrypt_plugin`): post-quantum encryption plugin.
+  Every value (including empty) is PKCS#7-padded to 16-byte blocks and
+  encrypted with AES-256-GCM-SIV (RFC 8452): random nonce for `encrypt`, fixed
+  nonce for `encrypt_deterministic`. The 256-bit data key is delivered wrapped
+  with ML-KEM-1024 (FIPS 203) via `SZ_PQ_DECAP_KEY` / `SZ_PQ_WRAPPED_KEY`.
+  Signature `GCMSIV_MLKEM1024_` + an 8-hex key check value (25 characters,
+  the engine's `SYS_VARS.VAR_VALUE VARCHAR(25)` limit), so the engine refuses a
+  process whose data key differs from the repository's. Key material is wiped
+  on drop where the code controls it (`zeroize` features of `ml-kem`, `aes`,
+  `aes-gcm-siv` and `polyval`).
+- `sz_pq_keytool`: `keygen` (ML-KEM-1024 key pair), `wrap` (wrap a new random
+  data key) and `rewrap` (re-wrap the current data key to a new key pair);
+  prints the plugin signature for the data key. Errors never echo key values.
+- `examples/test_pq_plugin.c` and `examples/run_test_pq.sh`: end-to-end C test
+  with throwaway keys, part of `run_all_tests` / `run_tests` in both CMake
+  projects.
+- Known-answer tests: the IETF LAMPS ML-KEM-1024 example key, and pinned
+  field and wrapped-key formats.
+
+### Changed
+
+- `EncryptionProvider::signature` returns `&str` instead of `&'static str`, so
+  a signature can depend on the key. Existing implementations compile as is.
+- CMake: library paths use `CMAKE_SHARED_LIBRARY_SUFFIX` (`.dylib` on macOS);
+  `sz_pq_keytool` and the runner script are installed.
+- Workspace `rust-version` 1.85 → 1.89 (required by `aes` 0.9.4);
+  dependencies updated, `ctutils` 0.4.8 for RUSTSEC-2026-0385.
+- `aes` 0.9.4 adds a VAES-512 (AVX-512) backend that is used only when the CPU
+  supports it (runtime-dispatched). G2's ISA-baseline gate allow-lists
+  dispatched code by symbol name and needs `vaes` added when it picks up this
+  version.
+
+### Fixed
+
+- C examples `test_aes` and `test_dummy` passed the signature length minus 1
+  (a leftover from when the reported size included the NUL), so signature
+  validation failed.
+
 ## [0.6.0] - 2026-05-02
 
 ### Added

@@ -65,10 +65,10 @@ int test_plugin_lifecycle() {
         print_error("GetSignature", result, error_buffer, error_size);
         return 1;
     }
-    printf("✅ Plugin signature: %.*s\n", (int)signature_size - 1, signature_buffer);
+    printf("✅ Plugin signature: %.*s\n", (int)signature_size, signature_buffer);
 
     // Test signature validation
-    result = G2Encryption_ValidateSignatureCompatibility(signature_buffer, signature_size - 1,
+    result = G2Encryption_ValidateSignatureCompatibility(signature_buffer, signature_size,
                                                          error_buffer, sizeof(error_buffer), &error_size);
     if (result != 0) {
         print_error("ValidateSignatureCompatibility", result, error_buffer, error_size);
@@ -128,7 +128,7 @@ int test_encryption_operations() {
             print_error("EncryptDataField", result, error_buffer, error_size);
             continue;
         }
-        printf("✅ Encrypted (length %zu)\n", encrypted_size - 1);
+        printf("✅ Encrypted (length %zu)\n", encrypted_size);
 
         result = G2Encryption_DecryptDataField(encrypted_buffer, encrypted_size,
                                               decrypted_buffer, sizeof(decrypted_buffer), &decrypted_size,
@@ -159,7 +159,7 @@ int test_encryption_operations() {
             print_error("EncryptDataFieldDeterministic", result, error_buffer, error_size);
             continue;
         }
-        printf("✅ Deterministic encrypted (length %zu)\n", det_encrypted_size - 1);
+        printf("✅ Deterministic encrypted (length %zu)\n", det_encrypted_size);
 
         result = G2Encryption_DecryptDataFieldDeterministic(det_encrypted_buffer, det_encrypted_size,
                                                            det_decrypted_buffer, sizeof(det_decrypted_buffer), &det_decrypted_size,
