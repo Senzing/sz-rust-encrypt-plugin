@@ -353,12 +353,12 @@ mod tests {
 
     #[test]
     fn test_key_check_value() {
-        let key = [7u8; DATA_KEY_LEN];
-        let a = key_check_value(&Aes256GcmSiv::new(&key.into())).unwrap();
+        let key = generate_data_key();
+        let kcv = |k: &DataKey| key_check_value(&Aes256GcmSiv::new((&***k).into())).unwrap();
+        let a = kcv(&key);
         assert_eq!(a.len(), KEY_CHECK_HEX_LEN);
-        assert_eq!(a, key_check_value(&Aes256GcmSiv::new(&key.into())).unwrap());
-        let other = key_check_value(&Aes256GcmSiv::new(&[8u8; DATA_KEY_LEN].into())).unwrap();
-        assert_ne!(a, other);
+        assert_eq!(a, kcv(&key));
+        assert_ne!(a, kcv(&generate_data_key()));
     }
 
     #[test]
