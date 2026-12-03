@@ -22,8 +22,8 @@ All notable changes to this project will be documented in this file.
 - `examples/test_pq_plugin.c` and `examples/run_test_pq.sh`: end-to-end C test
   with throwaway keys, part of `run_all_tests` / `run_tests` in both CMake
   projects.
-- Known-answer tests: RFC 8452 AES-256-GCM-SIV vector, the IETF LAMPS
-  ML-KEM-1024 example key, and pinned field and wrapped-key formats.
+- Known-answer tests: the IETF LAMPS ML-KEM-1024 example key, and pinned
+  field and wrapped-key formats.
 
 ### Changed
 

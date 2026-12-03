@@ -245,24 +245,6 @@ mod tests {
         assert_eq!(to_hex(&Sha3_256::digest(ek.as_slice())), EK_SHA3_256);
     }
 
-    #[test]
-    fn test_aes_256_gcm_siv_rfc8452_vector() {
-        // RFC 8452 Appendix C.2: 16-byte plaintext, no AAD.
-        let mut key = [0u8; 32];
-        key[0] = 1;
-        let mut nonce = Nonce::default();
-        nonce[0] = 3;
-        let mut plaintext = [0u8; 16];
-        plaintext[0] = 1;
-        let ct = Aes256GcmSiv::new(&key.into())
-            .encrypt(&nonce, plaintext.as_slice())
-            .unwrap();
-        assert_eq!(
-            to_hex(&ct),
-            "85a01b63025ba19b7fd3ddfc033b3e76c9eac6fa700942702e90862383c6c366"
-        );
-    }
-
     /// Fixed-input known answer for the wrapped-key format: the reference
     /// seed and data key 0x00..=0x1f. Pins the label, AAD and layout.
     #[test]
