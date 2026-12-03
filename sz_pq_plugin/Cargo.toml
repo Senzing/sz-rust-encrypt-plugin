@@ -1,0 +1,34 @@
+[package]
+name = "sz_pq_plugin"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+rust-version.workspace = true
+description = "Post-quantum encryption plugin for Senzing: AES-256-GCM-SIV data encryption with an ML-KEM-1024 wrapped key"
+
+[lib]
+name = "sz_pq_encrypt_plugin"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "sz_pq_keytool"
+path = "src/bin/sz_pq_keytool.rs"
+
+[dependencies]
+sz_common = { workspace = true }
+aes-gcm-siv = { workspace = true }
+# Only to enable `zeroize` on the AES and POLYVAL key schedules used by aes-gcm-siv.
+aes = { workspace = true, features = ["zeroize"] }
+polyval = { workspace = true }
+ml-kem = { workspace = true }
+base64 = { workspace = true }
+zeroize = { workspace = true }
+libc = { workspace = true }
+
+[dev-dependencies]
+# Known-answer test of the ML-KEM-1024 reference key (already in the tree via ml-kem).
+sha3 = "0.12"
+
+# cargo-machete cannot see macro-expanded uses (libc) or feature-only deps (aes, polyval).
+[package.metadata.cargo-machete]
+ignored = ["libc", "aes", "polyval"]

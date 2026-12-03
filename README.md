@@ -1,6 +1,6 @@
 # Senzing Rust Encryption Plugins
 
-Rust implementations of the Senzing encryption plugin interface. Each plugin compiles to a C-compatible shared library (`.so`) that Senzing loads at runtime via `dlopen`. Two plugins are included: an AES-256-CBC reference plugin (deterministic — fixed IV in both modes) and a dummy XOR plugin for development. Both serve as reference implementations for writing your own — see [Security caveats](#security-caveats) before deploying either to production.
+Rust implementations of the Senzing encryption plugin interface. Each plugin compiles to a C-compatible shared library (`.so`) that Senzing loads at runtime via `dlopen`. Three plugins are included: a post-quantum plugin (AES-256-GCM-SIV data encryption with an ML-KEM-1024 wrapped key), an AES-256-CBC reference plugin (deterministic — fixed IV in both modes) and a dummy XOR plugin for development. All serve as reference implementations for writing your own — see [Security caveats](#security-caveats) before deploying any of them to production.
 
 ## Quick Start
 
@@ -10,9 +10,16 @@ Rust implementations of the Senzing encryption plugin interface. Each plugin com
 cargo build --release --workspace
 ```
 
-Output: `target/release/libsz_aes_encrypt_plugin.so` and `target/release/libsz_dummy_encrypt_plugin.so`
+Output: `libsz_pq_encrypt_plugin`, `libsz_aes_encrypt_plugin` and `libsz_dummy_encrypt_plugin` (`.so` on Linux, `.dylib` on macOS) plus the `sz_pq_keytool` key tool, all in `target/release/`
 
 ### Configure Environment
+
+Post-quantum plugin: for a local trial, run these from the workspace root. `keygen` prints `SZ_PQ_DECAP_KEY` (private) and `SZ_PQ_ENCAP_KEY` (public); `wrap` prints `SZ_PQ_WRAPPED_KEY` for a new data key. Run `wrap` once and give every Senzing process the same values. For real deployments and key rotation, see [sz_pq_plugin/README.md](sz_pq_plugin/README.md).
+
+```bash
+eval "$(target/release/sz_pq_keytool keygen | sed 's/^/export /')"
+export "$(target/release/sz_pq_keytool wrap "$SZ_PQ_ENCAP_KEY")"
+```
 
 AES plugin:
 
@@ -238,14 +245,15 @@ Three layers, each with a single responsibility:
 └─────────────────────────────────────────────────┘
           ▲                        ▲
           │ implements trait        │ invokes macro
-┌─────────┴──────────┐  ┌─────────┴──────────┐
-│  sz_aes_plugin     │  │  sz_dummy_plugin   │
-│  AesEncryption     │  │  DummyEncryption   │
-│  (AES-256-CBC)     │  │  (XOR cipher)      │
-└────────────────────┘  └────────────────────┘
+┌─────────┴──────────┐  ┌─────────┴──────────┐  ┌────────────────────┐
+│  sz_pq_plugin      │  │  sz_aes_plugin     │  │  sz_dummy_plugin   │
+│  PqEncryption      │  │  AesEncryption     │  │  DummyEncryption   │
+│  (AES-256-GCM-SIV, │  │  (AES-256-CBC)     │  │  (XOR cipher)      │
+│   ML-KEM-1024 key) │  │                    │  │                    │
+└────────────────────┘  └────────────────────┘  └────────────────────┘
 ```
 
-Each plugin compiles to an independent `.so` with no runtime dependency on the other.
+Each plugin compiles to an independent `.so` with no runtime dependency on the others.
 
 ### Project Structure
 
@@ -263,10 +271,17 @@ sz_rust_encrypt_plugin/
 ├── sz_aes_plugin/src/
 │   ├── aes_encryption.rs         # AES-256-CBC implementation
 │   └── c_interface.rs            # One-line macro invocation
+├── sz_pq_plugin/src/
+│   ├── pq_encryption.rs          # AES-256-GCM-SIV field encryption
+│   ├── key_wrap.rs               # ML-KEM-1024 data-key wrap/unwrap
+│   ├── bin/sz_pq_keytool.rs      # keygen / wrap / rewrap tool
+│   └── c_interface.rs            # One-line macro invocation
 ├── sz_dummy_plugin/src/
 │   ├── dummy_encryption.rs       # XOR implementation
 │   └── c_interface.rs            # One-line macro invocation
 ├── examples/
+│   ├── test_pq_plugin.c          # C integration test
+│   ├── run_test_pq.sh            # Runs test_pq with throwaway keytool keys
 │   ├── test_aes_plugin.c         # C integration test
 │   └── test_dummy_plugin.c       # C integration test
 └── CMakeLists.txt                # Builds C examples against the .so files
@@ -305,13 +320,15 @@ Per the [Senzing encryption plugin spec](https://github.com/Senzing/senzing-data
 
 ### Plugin Signatures
 
-| Plugin | Signature         | Environment Variables     |
-| ------ | ----------------- | ------------------------- |
-| AES    | `AES256_CBC_v1.0` | `SZ_AES_KEY`, `SZ_AES_IV` |
-| Dummy  | `DUMMY_XOR_v1.0`  | `SZ_DUMMY_KEY`            |
+| Plugin       | Signature                      | Environment Variables                    |
+| ------------ | ------------------------------ | ---------------------------------------- |
+| Post-quantum | `GCMSIV_MLKEM1024_<key check>` | `SZ_PQ_DECAP_KEY`, `SZ_PQ_WRAPPED_KEY`   |
+| AES          | `AES256_CBC_v1.0`              | `SZ_AES_KEY`, `SZ_AES_IV`                |
+| Dummy        | `DUMMY_XOR_v1.0`               | `SZ_DUMMY_KEY`                           |
 
 ### Security caveats
 
+- **Post-quantum plugin**: AES-256-GCM-SIV over values padded to 16-byte blocks, so stored sizes reveal only the length rounded up to 16 bytes. Deterministic fields use a fixed nonce, which also reveals when two values are equal — across all deterministic fields, since the plugin API does not say which field a value belongs to. Edited bytes are detected, but a valid value copied to another row or field of the same mode is not. The signature ends in a key check value, so the engine refuses a process whose data key differs from the repository's. The data key arrives wrapped with ML-KEM-1024; the wrapped key is confidential but not authenticated, so protect it from tampering. Keys come only from the environment (the engine's `DATA_ENCRYPTION` key/IV settings are ignored) — production deployments should source them from an HSM or secrets manager.
 - **AES plugin**: AES-256-CBC with PKCS#7 padding. Key material is zeroized on close and drop. The included implementation uses a fixed IV for both deterministic and non-deterministic modes (delegates `encrypt` to `encrypt_deterministic`) — a real deployment should use random IVs for non-deterministic mode.
 - **Dummy plugin**: XOR cipher. Not cryptographically secure. Use only for development and testing.
 

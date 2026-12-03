@@ -18,12 +18,14 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
     # Set paths relative to examples directory
     set(RUST_TARGET_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../target/release)
-    set(AES_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_aes_encrypt_plugin.so)
-    set(DUMMY_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_dummy_encrypt_plugin.so)
+    set(AES_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_aes_encrypt_plugin${CMAKE_SHARED_LIBRARY_SUFFIX})
+    set(DUMMY_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_dummy_encrypt_plugin${CMAKE_SHARED_LIBRARY_SUFFIX})
+    set(PQ_PLUGIN_LIB ${RUST_TARGET_DIR}/libsz_pq_encrypt_plugin${CMAKE_SHARED_LIBRARY_SUFFIX})
+    set(PQ_KEYTOOL ${RUST_TARGET_DIR}/sz_pq_keytool${CMAKE_EXECUTABLE_SUFFIX})
 
     # Custom command to build Rust libraries
     add_custom_command(
-        OUTPUT ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+        OUTPUT ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB} ${PQ_KEYTOOL}
         COMMAND cargo build --release --workspace
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
         COMMENT "Building Rust encryption plugins..."
@@ -31,14 +33,15 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
     # Create custom target for Rust builds
     add_custom_target(rust_plugins
-        DEPENDS ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+        DEPENDS ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB} ${PQ_KEYTOOL}
     )
 else()
     # When included from parent CMakeLists.txt, use parent's variables
     message(STATUS "Building examples as part of main project")
 endif()
 
-# Function to create a plugin test executable
+# Function to create a plugin test executable. Extra arguments, if any, are a
+# command prefix for its run target (e.g. a script that supplies keys).
 function(add_plugin_test test_name source_file plugin_lib)
     add_executable(${test_name} ${source_file})
 
@@ -58,7 +61,7 @@ function(add_plugin_test test_name source_file plugin_lib)
 
     # Create run target
     add_custom_target(run_${test_name}
-        COMMAND $<TARGET_FILE:${test_name}>
+        COMMAND ${ARGN} $<TARGET_FILE:${test_name}>
         DEPENDS ${test_name}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..
         COMMENT "Running ${test_name}..."
@@ -68,20 +71,32 @@ endfunction()
 # Create test executables
 add_plugin_test(test_aes test_aes_plugin.c ${AES_PLUGIN_LIB})
 add_plugin_test(test_dummy test_dummy_plugin.c ${DUMMY_PLUGIN_LIB})
+set(PLUGIN_RUN_TARGETS run_test_aes run_test_dummy)
+# run_test_pq gets throwaway keys from sz_pq_keytool via run_test_pq.sh.
+# Guarded: a parent project that only defines the AES/dummy paths still configures.
+if(PQ_PLUGIN_LIB AND PQ_KEYTOOL)
+    add_plugin_test(test_pq test_pq_plugin.c ${PQ_PLUGIN_LIB}
+        sh ${CMAKE_CURRENT_SOURCE_DIR}/run_test_pq.sh ${PQ_KEYTOOL})
+    list(APPEND PLUGIN_RUN_TARGETS run_test_pq)
+endif()
 
 # Target to run all tests
 add_custom_target(run_tests
-    DEPENDS run_test_aes run_test_dummy
+    DEPENDS ${PLUGIN_RUN_TARGETS}
     COMMENT "Running all plugin tests..."
 )
 
 # Installation rules (when used standalone)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    install(TARGETS test_aes test_dummy
+    install(TARGETS test_aes test_dummy test_pq
         RUNTIME DESTINATION bin
     )
 
-    install(FILES ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB}
+    install(FILES ${AES_PLUGIN_LIB} ${DUMMY_PLUGIN_LIB} ${PQ_PLUGIN_LIB}
         DESTINATION lib
+    )
+
+    install(PROGRAMS ${PQ_KEYTOOL} run_test_pq.sh
+        DESTINATION bin
     )
 endif()

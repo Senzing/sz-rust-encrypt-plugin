@@ -24,7 +24,7 @@ The main trait that all encryption implementations must implement:
 pub trait EncryptionProvider: Send + Sync {
     fn init(&mut self) -> Result<()>;
     fn close(&mut self) -> Result<()>;
-    fn signature(&self) -> &'static str;
+    fn signature(&self) -> &str;
     fn encrypt(&self, plaintext: &str) -> Result<String>;
     fn encrypt_deterministic(&self, plaintext: &str) -> Result<String>;
     fn decrypt(&self, ciphertext: &str) -> Result<String>;
