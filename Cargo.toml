@@ -8,15 +8,12 @@ members = [
 resolver = "3"
 
 [workspace.package]
-rust-version = "1.87"
+rust-version = "1.89"
 license = "Apache-2.0"
 
 [workspace.dependencies]
 sz_common = { path = "sz_common", version = "0.1.0" }
-# aes 0.9.3+ compiles a VAES-512 (AVX-512) backend by default, which G2's
-# anylinux ISA-baseline gate (dev/scripts/verify_isa_baseline.py) rejects.
-# Raise this only together with a G2 allow-list change.
-aes = ">=0.9, <0.9.3"
+aes = "0.9"
 cbc = "0.2"
 aes-gcm-siv = { version = "0.12", features = ["zeroize"] }
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }

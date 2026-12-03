@@ -31,11 +31,12 @@ All notable changes to this project will be documented in this file.
   a signature can depend on the key. Existing implementations compile as is.
 - CMake: library paths use `CMAKE_SHARED_LIBRARY_SUFFIX` (`.dylib` on macOS);
   `sz_pq_keytool` and the runner script are installed.
-- Workspace `rust-version` 1.85 → 1.87 (required by `ml-kem` 0.3.4 and
-  `ctutils` 0.4.8); dependencies updated, `ctutils` 0.4.8 for
-  RUSTSEC-2026-0385.
-- `aes` held below 0.9.3: 0.9.3+ compiles a VAES-512 (AVX-512) backend by
-  default, which G2's anylinux ISA-baseline gate rejects.
+- Workspace `rust-version` 1.85 → 1.89 (required by `aes` 0.9.4);
+  dependencies updated, `ctutils` 0.4.8 for RUSTSEC-2026-0385.
+- `aes` 0.9.4 adds a VAES-512 (AVX-512) backend that is used only when the CPU
+  supports it (runtime-dispatched). G2's ISA-baseline gate allow-lists
+  dispatched code by symbol name and needs `vaes` added when it picks up this
+  version.
 
 ### Fixed
 

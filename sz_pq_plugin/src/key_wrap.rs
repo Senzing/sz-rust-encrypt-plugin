@@ -76,7 +76,7 @@ pub fn decode_hex_secret(hex: &str, name: &str) -> Result<Zeroizing<Vec<u8>>> {
         )));
     }
     let mut out = Zeroizing::new(Vec::with_capacity(digits.len() / 2));
-    for pair in digits.chunks_exact(2) {
+    for pair in digits.as_chunks::<2>().0 {
         let nibble = |c: u8| {
             char::from(c)
                 .to_digit(16)
