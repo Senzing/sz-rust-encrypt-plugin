@@ -2,6 +2,8 @@
   "version": "0.2",
   "language": "en",
   "words": [
+    "anylinux",
+    "ARGN",
     "brianmacy",
     "cbindgen",
     "CCLA",
@@ -61,7 +63,9 @@
     "unpad",
     "unpadded",
     "unpadding",
+    "unwiped",
     "usize",
+    "VAES",
     "VARCHAR",
     "w\u00f6rld",
     "xors",

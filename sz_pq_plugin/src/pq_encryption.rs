@@ -1,27 +1,34 @@
 //! AES-256-GCM-SIV (RFC 8452) field encryption with an ML-KEM-1024 wrapped key.
 //!
-//! Plaintext is PKCS#7-padded to a 16-byte multiple before sealing, so the
-//! stored length reveals only the length rounded up to 16 bytes (as with the
-//! AES-256-CBC plugin), not the exact length.
+//! Every value, including the empty string, is PKCS#7-padded to a 16-byte
+//! multiple before sealing, so the stored length reveals only the length
+//! rounded up to 16 bytes (as with the AES-256-CBC plugin), and every stored
+//! value is authenticated.
 //!
 //! Field formats (after the `ENC:` prefix, base64):
 //!
 //! - deterministic: `ciphertext || tag` under a fixed zero nonce. GCM-SIV is
-//!   nonce-misuse resistant, so the fixed nonce adds only plaintext equality to
-//!   what is revealed, which is exactly what hashed / indexed fields need.
+//!   nonce-misuse resistant: the fixed nonce adds plaintext equality to what is
+//!   revealed, which hashed / indexed fields need. All deterministic values
+//!   then share one derived key, whose RFC 8452 single-key bound is about 2^48
+//!   blocks (on the order of 10^14 values) per data key.
 //! - non-deterministic: `nonce (12) || ciphertext || tag` with a random nonce.
 //!
 //! Each mode uses its own associated data, so a value from one mode never
-//! decrypts in the other.
+//! decrypts in the other. The associated data carries no row or field context
+//! (the plugin API passes none), so a valid value copied to another row or
+//! field of the same mode still decrypts.
 
-use crate::PQ_SIGNATURE;
-use crate::key_wrap::{DATA_KEY_LEN, DECAP_SEED_LEN, WRAPPED_KEY_LEN, unwrap_data_key};
+use crate::SIGNATURE_PREFIX;
+use crate::key_wrap::{
+    DECAP_SEED_LEN, DataKey, WRAPPED_KEY_LEN, decode_hex_secret, key_check_value, unwrap_data_key,
+};
 use aes_gcm_siv::aead::{Aead, Generate, KeyInit, Payload};
 use aes_gcm_siv::{Aes256GcmSiv, Nonce};
 use base64::{Engine as _, engine::general_purpose};
+use std::env::VarError;
 use sz_common::{
-    EncryptionError, EncryptionProvider, Result, add_encryption_prefix, parse_hex_string,
-    remove_encryption_prefix,
+    EncryptionError, EncryptionProvider, Result, add_encryption_prefix, remove_encryption_prefix,
 };
 use zeroize::Zeroizing;
 
@@ -37,9 +44,13 @@ const AAD_DETERMINISTIC: &[u8] = b"sz_pq_plugin/v1/deterministic";
 const AAD_RANDOMIZED: &[u8] = b"sz_pq_plugin/v1/randomized";
 
 /// Post-quantum field encryption provider.
+///
+/// The cipher (whose key schedule is wiped on drop) is built once at init and
+/// kept on the heap, so moving the provider never copies key material.
 #[derive(Default)]
 pub struct PqEncryption {
-    key: Option<Zeroizing<[u8; DATA_KEY_LEN]>>,
+    cipher: Option<Box<Aes256GcmSiv>>,
+    signature: String,
 }
 
 impl PqEncryption {
@@ -50,7 +61,7 @@ impl PqEncryption {
 
     /// Initialize from hex strings instead of environment variables.
     pub fn init_with_hex(&mut self, decap_key_hex: &str, wrapped_key_hex: &str) -> Result<()> {
-        let seed = Zeroizing::new(parse_hex_string(decap_key_hex, ENV_DECAP_KEY)?);
+        let seed = decode_hex_secret(decap_key_hex, ENV_DECAP_KEY)?;
         if seed.len() != DECAP_SEED_LEN {
             return Err(EncryptionError::InitializationFailed {
                 message: format!(
@@ -59,7 +70,7 @@ impl PqEncryption {
                 ),
             });
         }
-        let wrapped = parse_hex_string(wrapped_key_hex, ENV_WRAPPED_KEY)?;
+        let wrapped = decode_hex_secret(wrapped_key_hex, ENV_WRAPPED_KEY)?;
         if wrapped.len() != WRAPPED_KEY_LEN {
             return Err(EncryptionError::InitializationFailed {
                 message: format!(
@@ -68,13 +79,24 @@ impl PqEncryption {
                 ),
             });
         }
-        self.key = Some(unwrap_data_key(&seed, &wrapped)?);
+        *self = Self::from_data_key(&unwrap_data_key(&seed, &wrapped)?)?;
         Ok(())
     }
 
-    fn cipher(&self) -> Result<Aes256GcmSiv> {
-        let key = self.key.as_ref().ok_or(EncryptionError::NotInitialized)?;
-        Ok(Aes256GcmSiv::new((&**key).into()))
+    /// Build a provider from an unwrapped data key.
+    fn from_data_key(key: &DataKey) -> Result<Self> {
+        let cipher = Box::new(Aes256GcmSiv::new((&***key).into()));
+        let signature = format!("{SIGNATURE_PREFIX}{}", key_check_value(&cipher)?);
+        Ok(Self {
+            cipher: Some(cipher),
+            signature,
+        })
+    }
+
+    fn cipher(&self) -> Result<&Aes256GcmSiv> {
+        self.cipher
+            .as_deref()
+            .ok_or(EncryptionError::NotInitialized)
     }
 
     /// PKCS#7-pad to a `PAD_BLOCK` multiple (always adds 1..=16 bytes).
@@ -108,7 +130,7 @@ impl PqEncryption {
     }
 
     fn seal(&self, nonce: &Nonce, aad: &[u8], plaintext: &str) -> Result<Vec<u8>> {
-        let padded = Self::pad(plaintext);
+        let padded = Zeroizing::new(Self::pad(plaintext));
         self.cipher()?
             .encrypt(nonce, Payload { msg: &padded, aad })
             .map_err(|_| EncryptionError::EncryptionFailed {
@@ -128,16 +150,13 @@ impl PqEncryption {
         })
     }
 
-    /// Strip the prefix and base64; `None` means the empty-value marker.
-    fn decode(ciphertext: &str, min_len: usize) -> Result<Option<Vec<u8>>> {
+    /// Strip the prefix and base64, rejecting anything shorter than `min_len`.
+    fn decode(ciphertext: &str, min_len: usize) -> Result<Vec<u8>> {
         let encoded = remove_encryption_prefix(ciphertext).map_err(|_| {
             EncryptionError::DecryptionFailed {
                 message: "Missing encryption prefix".to_string(),
             }
         })?;
-        if encoded.is_empty() {
-            return Ok(None);
-        }
         let bytes = general_purpose::STANDARD.decode(encoded).map_err(|e| {
             EncryptionError::DecryptionFailed {
                 message: format!("Base64 decode error: {e}"),
@@ -148,7 +167,7 @@ impl PqEncryption {
                 message: "Encrypted data too short".to_string(),
             });
         }
-        Ok(Some(bytes))
+        Ok(bytes)
     }
 
     fn encode(bytes: &[u8]) -> String {
@@ -156,33 +175,37 @@ impl PqEncryption {
     }
 }
 
+/// Read a key from the environment without ever echoing its value.
+fn read_env(name: &str) -> Result<Zeroizing<String>> {
+    std::env::var(name).map(Zeroizing::new).map_err(|e| {
+        let message = match e {
+            VarError::NotPresent => format!("{name} environment variable not set"),
+            VarError::NotUnicode(_) => format!("{name} environment variable is not valid UTF-8"),
+        };
+        EncryptionError::InitializationFailed { message }
+    })
+}
+
 impl EncryptionProvider for PqEncryption {
     fn init(&mut self) -> Result<()> {
-        let read = |name: &str| {
-            std::env::var(name).map(Zeroizing::new).map_err(|_| {
-                EncryptionError::InitializationFailed {
-                    message: format!("{name} environment variable not set"),
-                }
-            })
-        };
-        let decap = read(ENV_DECAP_KEY)?;
-        let wrapped = read(ENV_WRAPPED_KEY)?;
+        let decap = read_env(ENV_DECAP_KEY)?;
+        let wrapped = read_env(ENV_WRAPPED_KEY)?;
         self.init_with_hex(&decap, &wrapped)
     }
 
     fn close(&mut self) -> Result<()> {
-        self.key = None;
+        *self = Self::default();
         Ok(())
     }
 
-    fn signature(&self) -> &'static str {
-        PQ_SIGNATURE
+    /// `GCMSIV_MLKEM1024_` plus an 8-hex key check value: identifies both the
+    /// format and the data key, so the engine refuses a process whose data key
+    /// differs from the one the repository was written with.
+    fn signature(&self) -> &str {
+        &self.signature
     }
 
     fn encrypt(&self, plaintext: &str) -> Result<String> {
-        if plaintext.is_empty() {
-            return Ok(add_encryption_prefix(""));
-        }
         let nonce = Nonce::try_generate().map_err(|_| EncryptionError::EncryptionFailed {
             message: "System random number generator failed".to_string(),
         })?;
@@ -194,17 +217,12 @@ impl EncryptionProvider for PqEncryption {
     }
 
     fn encrypt_deterministic(&self, plaintext: &str) -> Result<String> {
-        if plaintext.is_empty() {
-            return Ok(add_encryption_prefix(""));
-        }
         let sealed = self.seal(&Nonce::default(), AAD_DETERMINISTIC, plaintext)?;
         Ok(Self::encode(&sealed))
     }
 
     fn decrypt(&self, ciphertext: &str) -> Result<String> {
-        let Some(bytes) = Self::decode(ciphertext, NONCE_LEN + PAD_BLOCK + TAG_LEN)? else {
-            return Ok(String::new());
-        };
+        let bytes = Self::decode(ciphertext, NONCE_LEN + PAD_BLOCK + TAG_LEN)?;
         let (nonce, sealed) = bytes.split_at(NONCE_LEN);
         let nonce = Nonce::try_from(nonce).map_err(|_| EncryptionError::DecryptionFailed {
             message: "Invalid nonce length".to_string(),
@@ -213,14 +231,12 @@ impl EncryptionProvider for PqEncryption {
     }
 
     fn decrypt_deterministic(&self, ciphertext: &str) -> Result<String> {
-        let Some(bytes) = Self::decode(ciphertext, PAD_BLOCK + TAG_LEN)? else {
-            return Ok(String::new());
-        };
+        let bytes = Self::decode(ciphertext, PAD_BLOCK + TAG_LEN)?;
         self.open(&Nonce::default(), AAD_DETERMINISTIC, &bytes)
     }
 
     fn validate_signature(&self, signature: &str) -> Result<()> {
-        if signature == PQ_SIGNATURE {
+        if self.cipher.is_some() && signature == self.signature {
             Ok(())
         } else {
             Err(EncryptionError::InvalidSignature {
@@ -233,7 +249,10 @@ impl EncryptionProvider for PqEncryption {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::key_wrap::{generate_data_key, generate_keypair, to_hex, wrap_data_key};
+    use crate::MAX_SIGNATURE_LEN;
+    use crate::key_wrap::{
+        DATA_KEY_LEN, KEY_CHECK_HEX_LEN, generate_data_key, generate_keypair, to_hex, wrap_data_key,
+    };
 
     fn provider() -> PqEncryption {
         let (seed, ek) = generate_keypair().unwrap();
@@ -243,7 +262,17 @@ mod tests {
         p
     }
 
+    /// Provider with the fixed data key 0x00..=0x1f, for known-answer tests.
+    fn fixed_key_provider() -> PqEncryption {
+        let mut key: DataKey = Box::new(Zeroizing::new([0u8; DATA_KEY_LEN]));
+        for (i, b) in key.iter_mut().enumerate() {
+            *b = u8::try_from(i).unwrap();
+        }
+        PqEncryption::from_data_key(&key).unwrap()
+    }
+
     const SAMPLES: &[&str] = &[
+        "",
         "a",
         "John Smith",
         "123 Main St, Springfield",
@@ -283,9 +312,10 @@ mod tests {
         assert_eq!(p.encrypt_deterministic(&"x".repeat(20)).unwrap().len(), 68);
         // ENC: + base64(12 nonce + 32 + 16 tag) = 4 + 80
         assert_eq!(p.encrypt(&"x".repeat(20)).unwrap().len(), 84);
-        // Lengths 1..=15 all pad to one block, so they store the same size.
+        // Lengths 0..=15 all pad to one block, so they store the same size.
         let one = p.encrypt_deterministic("MALE").unwrap().len();
         assert_eq!(p.encrypt_deterministic("FEMALE").unwrap().len(), one);
+        assert_eq!(p.encrypt_deterministic("").unwrap().len(), one);
         assert_eq!(
             p.encrypt("MALE").unwrap().len(),
             p.encrypt("FEMALE").unwrap().len()
@@ -297,7 +327,7 @@ mod tests {
     #[test]
     fn test_padding_round_trip_at_block_edges() {
         let p = provider();
-        for n in [1, 15, 16, 17, 31, 32, 33] {
+        for n in [0, 1, 15, 16, 17, 31, 32, 33] {
             let s = "y".repeat(n);
             assert_eq!(p.decrypt(&p.encrypt(&s).unwrap()).unwrap(), s, "len {n}");
             let d = p.encrypt_deterministic(&s).unwrap();
@@ -317,25 +347,27 @@ mod tests {
         );
     }
 
-    /// Fixed-key known answer: pins the deterministic field format, so a
-    /// format change (which would orphan stored data) fails this test.
+    /// Fixed-key known answers: pin both field formats, so a format change
+    /// (which would orphan stored data) fails these tests.
     #[test]
-    fn test_deterministic_known_answer() {
-        let mut p = PqEncryption::new();
-        let mut key = [0u8; DATA_KEY_LEN];
-        for (i, b) in key.iter_mut().enumerate() {
-            *b = i as u8;
-        }
-        p.key = Some(Zeroizing::new(key));
-        let enc = p.encrypt_deterministic("John Smith").unwrap();
-        assert_eq!(enc, KNOWN_DETERMINISTIC);
+    fn test_known_answers() {
+        let p = fixed_key_provider();
+        assert_eq!(
+            p.encrypt_deterministic("John Smith").unwrap(),
+            KNOWN_DETERMINISTIC
+        );
         assert_eq!(
             p.decrypt_deterministic(KNOWN_DETERMINISTIC).unwrap(),
             "John Smith"
         );
+        assert_eq!(p.decrypt(KNOWN_RANDOMIZED).unwrap(), "John Smith");
+        assert_eq!(p.signature(), KNOWN_SIGNATURE);
     }
 
     const KNOWN_DETERMINISTIC: &str = "ENC:8+eIe77y7LU1rNJTre6/IKZR41FIM4tFzSmfZekDkJ4=";
+    const KNOWN_RANDOMIZED: &str =
+        "ENC:hDYEE3WSj16LYqM+S0UyEdICVaO8wGKBB5pmMExuaH0nopm/y9T5Imdvd/s=";
+    const KNOWN_SIGNATURE: &str = "GCMSIV_MLKEM1024_64a585af";
 
     #[test]
     fn test_modes_do_not_cross_decrypt() {
@@ -372,12 +404,12 @@ mod tests {
     }
 
     #[test]
-    fn test_empty_and_malformed_input() {
+    fn test_empty_and_malformed_input_rejected() {
         let p = provider();
-        assert_eq!(p.encrypt("").unwrap(), "ENC:");
-        assert_eq!(p.encrypt_deterministic("").unwrap(), "ENC:");
-        assert_eq!(p.decrypt("ENC:").unwrap(), "");
-        assert_eq!(p.decrypt_deterministic("ENC:").unwrap(), "");
+        // The empty marker is not a valid ciphertext in either mode.
+        assert!(p.decrypt("ENC:").is_err());
+        assert!(p.decrypt_deterministic("ENC:").is_err());
+        assert_ne!(p.encrypt("").unwrap(), "ENC:");
         assert!(p.decrypt("no-prefix").is_err());
         assert!(p.decrypt("ENC:!!!notbase64").is_err());
         assert!(p.decrypt("ENC:AAAA").is_err());
@@ -397,6 +429,7 @@ mod tests {
             p.encrypt_deterministic("x"),
             Err(EncryptionError::NotInitialized)
         ));
+        assert_eq!(p.signature(), "");
     }
 
     #[test]
@@ -410,16 +443,24 @@ mod tests {
         assert!(p.init_with_hex("zz", &wrapped).is_err());
         let (other_seed, _) = generate_keypair().unwrap();
         assert!(p.init_with_hex(&to_hex(&other_seed), &wrapped).is_err());
+        assert!(p.init_with_hex(&seed, &wrapped).is_ok());
     }
 
     #[test]
-    fn test_signature() {
-        let p = PqEncryption::new();
-        assert_eq!(p.signature(), PQ_SIGNATURE);
-        assert!(p.validate_signature(PQ_SIGNATURE).is_ok());
+    fn test_signature_identifies_data_key() {
+        let a = provider();
+        let b = provider();
+        let sig = a.signature();
+        assert_eq!(sig.len(), SIGNATURE_PREFIX.len() + KEY_CHECK_HEX_LEN);
+        assert!(sig.len() <= MAX_SIGNATURE_LEN);
+        assert!(sig.starts_with(SIGNATURE_PREFIX));
+        assert!(a.validate_signature(sig).is_ok());
+        assert_ne!(sig, b.signature(), "different data keys, same signature");
         assert!(matches!(
-            p.validate_signature("AES256_CBC_v1.0"),
+            a.validate_signature(b.signature()),
             Err(EncryptionError::InvalidSignature { .. })
         ));
+        assert!(a.validate_signature("AES256_CBC_v1.0").is_err());
+        assert!(PqEncryption::new().validate_signature("").is_err());
     }
 }

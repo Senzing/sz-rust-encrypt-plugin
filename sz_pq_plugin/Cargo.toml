@@ -25,6 +25,10 @@ base64 = { workspace = true }
 zeroize = { workspace = true }
 libc = { workspace = true }
 
+[dev-dependencies]
+# Known-answer test of the ML-KEM-1024 reference key (already in the tree via ml-kem).
+sha3 = "0.12"
+
 # cargo-machete cannot see macro-expanded uses (libc) or feature-only deps (aes, polyval).
 [package.metadata.cargo-machete]
 ignored = ["libc", "aes", "polyval"]

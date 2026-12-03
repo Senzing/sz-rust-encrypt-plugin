@@ -1,11 +1,8 @@
 /* End-to-end test of the post-quantum plugin through its C interface.
  *
- * Needs SZ_PQ_DECAP_KEY and SZ_PQ_WRAPPED_KEY from sz_pq_keytool:
- *
- *   keys="$(target/release/sz_pq_keytool keygen)" || exit 1
- *   eval "$(printf '%s\n' "$keys" | grep -v '^#' | sed 's/^/export /')"
- *   wrapped="$(target/release/sz_pq_keytool wrap "$SZ_PQ_ENCAP_KEY")" || exit 1
- *   export "$wrapped"
+ * Needs SZ_PQ_DECAP_KEY and SZ_PQ_WRAPPED_KEY. examples/run_test_pq.sh makes
+ * throwaway keys with sz_pq_keytool and runs this test; the CMake targets
+ * run_pq_test (root) and run_test_pq (examples/) call that script.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +24,10 @@ extern int64_t G2Encryption_DecryptDataFieldDeterministic(const char*, size_t, c
 typedef int64_t (*FieldFn)(const char*, size_t, char*, size_t, size_t*, char*, size_t, size_t*);
 
 #define BUF 1024
-#define EXPECTED_SIGNATURE "AES256GCMSIV_MLKEM1024_v1"
+/* Format prefix plus an 8-hex key check value: 25 characters, the most the
+ * engine stores (SYS_VARS.VAR_VALUE VARCHAR(25)). */
+#define SIGNATURE_PREFIX "GCMSIV_MLKEM1024_"
+#define SIGNATURE_LEN 25
 
 static char err[BUF];
 static size_t err_size;
@@ -87,8 +87,8 @@ int main(void) {
   size_t sig_size = 0;
   err_size = 0;
   check(G2Encryption_GetSignature(sig, sizeof(sig), &sig_size, err, sizeof(err), &err_size) == 0 &&
-          sig_size == strlen(EXPECTED_SIGNATURE) && memcmp(sig, EXPECTED_SIGNATURE, sig_size) == 0,
-        "signature");
+          sig_size == SIGNATURE_LEN && memcmp(sig, SIGNATURE_PREFIX, strlen(SIGNATURE_PREFIX)) == 0,
+        "signature (format prefix + key check value)");
   err_size = 0;
   check(G2Encryption_ValidateSignatureCompatibility(sig, sig_size, err, sizeof(err), &err_size) == 0,
         "validate own signature");

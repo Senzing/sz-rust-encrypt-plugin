@@ -10,19 +10,15 @@ Rust implementations of the Senzing encryption plugin interface. Each plugin com
 cargo build --release --workspace
 ```
 
-Output: `target/release/libsz_pq_encrypt_plugin.so`, `target/release/libsz_aes_encrypt_plugin.so`, `target/release/libsz_dummy_encrypt_plugin.so` and the `target/release/sz_pq_keytool` key tool
+Output: `libsz_pq_encrypt_plugin`, `libsz_aes_encrypt_plugin` and `libsz_dummy_encrypt_plugin` (`.so` on Linux, `.dylib` on macOS) plus the `sz_pq_keytool` key tool, all in `target/release/`
 
 ### Configure Environment
 
-Post-quantum plugin (see [sz_pq_plugin/README.md](sz_pq_plugin/README.md)):
+Post-quantum plugin: for a local trial, run these from the workspace root. `keygen` prints `SZ_PQ_DECAP_KEY` (private) and `SZ_PQ_ENCAP_KEY` (public); `wrap` prints `SZ_PQ_WRAPPED_KEY` for a new data key. Run `wrap` once and give every Senzing process the same values. For real deployments and key rotation, see [sz_pq_plugin/README.md](sz_pq_plugin/README.md).
 
 ```bash
-# keygen prints SZ_PQ_DECAP_KEY (private, 128 hex chars) and SZ_PQ_ENCAP_KEY (public)
-keys="$(target/release/sz_pq_keytool keygen)" || exit 1
-eval "$(printf '%s\n' "$keys" | grep -v '^#' | sed 's/^/export /')"
-# wrap prints SZ_PQ_WRAPPED_KEY (3232 hex chars); do this once and give every process the same value
-wrapped="$(target/release/sz_pq_keytool wrap "$SZ_PQ_ENCAP_KEY")" || exit 1
-export "$wrapped"
+eval "$(target/release/sz_pq_keytool keygen | sed 's/^/export /')"
+export "$(target/release/sz_pq_keytool wrap "$SZ_PQ_ENCAP_KEY")"
 ```
 
 AES plugin:
@@ -284,7 +280,8 @@ sz_rust_encrypt_plugin/
 │   ├── dummy_encryption.rs       # XOR implementation
 │   └── c_interface.rs            # One-line macro invocation
 ├── examples/
-│   ├── test_pq_plugin.c          # C integration test (needs keytool keys)
+│   ├── test_pq_plugin.c          # C integration test
+│   ├── run_test_pq.sh            # Runs test_pq with throwaway keytool keys
 │   ├── test_aes_plugin.c         # C integration test
 │   └── test_dummy_plugin.c       # C integration test
 └── CMakeLists.txt                # Builds C examples against the .so files
@@ -325,13 +322,13 @@ Per the [Senzing encryption plugin spec](https://github.com/Senzing/senzing-data
 
 | Plugin       | Signature                      | Environment Variables                    |
 | ------------ | ------------------------------ | ---------------------------------------- |
-| Post-quantum | `AES256GCMSIV_MLKEM1024_v1`     | `SZ_PQ_DECAP_KEY`, `SZ_PQ_WRAPPED_KEY`   |
+| Post-quantum | `GCMSIV_MLKEM1024_<key check>` | `SZ_PQ_DECAP_KEY`, `SZ_PQ_WRAPPED_KEY`   |
 | AES          | `AES256_CBC_v1.0`              | `SZ_AES_KEY`, `SZ_AES_IV`                |
 | Dummy        | `DUMMY_XOR_v1.0`               | `SZ_DUMMY_KEY`                           |
 
 ### Security caveats
 
-- **Post-quantum plugin**: AES-256-GCM-SIV (authenticated, nonce-misuse resistant) over values padded to 16-byte blocks, so stored sizes reveal only the length rounded up to 16 bytes. Non-deterministic fields use a random nonce; deterministic fields use a fixed nonce, which also reveals when two values are equal — across all deterministic fields, since the plugin API does not say which field a value belongs to. The data key arrives wrapped with ML-KEM-1024; the wrapped key is confidential but not authenticated, so protect it from tampering. The decapsulation key is read from the environment — production deployments should source it from an HSM or secrets manager.
+- **Post-quantum plugin**: AES-256-GCM-SIV over values padded to 16-byte blocks, so stored sizes reveal only the length rounded up to 16 bytes. Deterministic fields use a fixed nonce, which also reveals when two values are equal — across all deterministic fields, since the plugin API does not say which field a value belongs to. Edited bytes are detected, but a valid value copied to another row or field of the same mode is not. The signature ends in a key check value, so the engine refuses a process whose data key differs from the repository's. The data key arrives wrapped with ML-KEM-1024; the wrapped key is confidential but not authenticated, so protect it from tampering. Keys come only from the environment (the engine's `DATA_ENCRYPTION` key/IV settings are ignored) — production deployments should source them from an HSM or secrets manager.
 - **AES plugin**: AES-256-CBC with PKCS#7 padding. Key material is zeroized on close and drop. The included implementation uses a fixed IV for both deterministic and non-deterministic modes (delegates `encrypt` to `encrypt_deterministic`) — a real deployment should use random IVs for non-deterministic mode.
 - **Dummy plugin**: XOR cipher. Not cryptographically secure. Use only for development and testing.
 
