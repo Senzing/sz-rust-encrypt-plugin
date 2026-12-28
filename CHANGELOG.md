@@ -6,21 +6,6 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Per-session C interface, beside the original one: `SzEncryption_GetApi`
-  returns a versioned table of functions. `open` takes a session's own settings
-  and returns a handle, so one process can use many keys. Data is raw bytes (no
-  prefix, base64 or terminator), a small buffer reports the size needed, and
-  "does not decrypt" and "unavailable" have their own error codes. The original
-  eight functions and their formats are unchanged.
-- The per-session AES and post-quantum plugins store the same format,
-  AES-256-GCM-SIV (`sz_common::session_cipher`), which always reports a wrong
-  key. Their signatures name the hash key.
-- `SessionEncryption` and `declare_session_interface!` in `sz_common`, and a
-  per-session form of the AES, post-quantum and dummy plugins. They read their
-  keys from the settings, never from the environment.
-- Separate hash and value keys in the per-session AES and post-quantum
-  plugins. The value key can be replaced while a repository is in use
-  (`ENCRYPTION_KEY_ID`, `ENCRYPTION_PREVIOUS_KEYS`); the hash key never can.
 - `sz_pq_plugin` (`libsz_pq_encrypt_plugin`): post-quantum encryption plugin.
   Every value (including empty) is PKCS#7-padded to 16-byte blocks and
   encrypted with AES-256-GCM-SIV (RFC 8452): random nonce for `encrypt`, fixed

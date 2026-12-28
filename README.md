@@ -231,51 +231,6 @@ cargo build --release -p sz_my_plugin
 cargo test -p sz_my_plugin
 ```
 
-## Per-Session Interface
-
-The original interface keeps one key per process. A plugin that also exports
-`SzEncryption_GetApi` can serve many sessions, each with its own key. Implement
-`SessionEncryption` and add one line to `c_interface.rs`:
-
-```rust
-sz_common::declare_session_interface!(MySession);
-```
-
-`SzEncryption_GetApi` returns a table of functions (`SzEncryptionPluginApi` in
-the header). `open` gets the session's `DATA_ENCRYPTION` settings and returns a
-handle; every other call names the handle.
-
-| Rule | |
-| --- | --- |
-| Keys | From the settings, never the environment, which all sessions share |
-| Data | Bytes. No prefix, base64 or terminator. NUL is allowed |
-| Small buffer | `-5`, the size needed in `*result_size`, nothing written |
-| Threads | Any call, on any handle, at any time |
-| Handles | Never reused. A closed handle is refused |
-| Errors | `-40` the data does not decrypt, `-50` unavailable (retry may work), `-20` the plugin cannot go on or the handle is not open, `-30` wrong signature, `-1` anything else |
-| Error text | Never contains the data or a key |
-
-**The deterministic output can never change** while a repository exists. The
-engine derives its keys and references from it, so a new hash key means loading
-the data again. Use a random hash key, keep it wrapped by a KMS key, and rotate
-the KMS key. Never use a passphrase.
-
-**The value key can change** while the repository is in use. The AES and
-post-quantum plugins use AES-256-GCM-SIV with separate keys, and these settings
-(keys in hex):
-
-| Setting | AES | Post-quantum |
-| --- | --- | --- |
-| `ENCRYPTION_KEY` | Value key | ML-KEM-1024 seed that unwraps the other keys |
-| `ENCRYPTION_WRAPPED_KEY` | | Value key, wrapped |
-| `ENCRYPTION_HASH_KEY` | Hash key | Hash key, wrapped |
-| `ENCRYPTION_KEY_ID` | ID of the value key, 0-255, default 0 | Same |
-| `ENCRYPTION_PREVIOUS_KEYS` | Earlier value keys, for reading: `id:key,id:key` | Same, wrapped |
-
-To replace the value key, give the new key a new ID and move the old one to
-`ENCRYPTION_PREVIOUS_KEYS`. Remove the old one only when no stored value uses
-it.
-
 ## Architecture
 
 Three layers, each with a single responsibility:
@@ -370,9 +325,6 @@ Per the [Senzing encryption plugin spec](https://github.com/Senzing/senzing-data
 | Post-quantum | `GCMSIV_MLKEM1024_<key check>` | `SZ_PQ_DECAP_KEY`, `SZ_PQ_WRAPPED_KEY`   |
 | AES          | `AES256_CBC_v1.0`              | `SZ_AES_KEY`, `SZ_AES_IV`                |
 | Dummy        | `DUMMY_XOR_v1.0`               | `SZ_DUMMY_KEY`                           |
-
-The per-session interface stores other formats, so its signatures differ: `GCMSIV_MLKEM_v2_<key check>`,
-`AES256GCMSIV_v2_<key check>` (the check value names the hash key) and `DUMMY_XOR_v2.0`.
 
 ### Security caveats
 

@@ -14,7 +14,6 @@ cpp_compat = true
 rename_fields = "CamelCase"
 
 [export]
-exclude = ["SESSION_KEY_LEN"]
 include = [
     "CParameterTuple",
     "CParameterList",
@@ -31,7 +30,4 @@ include = [
     "G2_ENCRYPTION_PLUGIN___OUTPUT_BUFFER_SIZE_ERROR",
     "G2_ENCRYPTION_PLUGIN___CRITICAL_ERROR",
     "G2_ENCRYPTION_PLUGIN___FAILED_SIGNATURE_VALIDATION",
-    "SzEncryptionGetApiFuncPtr",
-    "SzEncryptionPluginApi",
-    "SZ_ENCRYPTION_ABI_VERSION",
 ]

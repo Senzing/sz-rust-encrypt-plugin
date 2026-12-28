@@ -15,7 +15,7 @@ name = "sz_pq_keytool"
 path = "src/bin/sz_pq_keytool.rs"
 
 [dependencies]
-sz_common = { workspace = true, features = ["session-cipher"] }
+sz_common = { workspace = true }
 aes-gcm-siv = { workspace = true }
 # Only to enable `zeroize` on the AES and POLYVAL key schedules used by aes-gcm-siv.
 aes = { workspace = true, features = ["zeroize"] }
