@@ -381,7 +381,6 @@ dependencies = [
  "aes",
  "base64",
  "cbc",
- "getrandom",
  "libc",
  "sz_common",
  "zeroize",
@@ -391,6 +390,7 @@ dependencies = [
 name = "sz_common"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm-siv",
  "libc",
  "thiserror",
  "zeroize",

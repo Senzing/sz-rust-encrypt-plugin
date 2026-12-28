@@ -12,6 +12,9 @@ All notable changes to this project will be documented in this file.
   prefix, base64 or terminator), a small buffer reports the size needed, and
   "does not decrypt" and "unavailable" have their own error codes. The original
   eight functions and their formats are unchanged.
+- The per-session AES and post-quantum plugins store the same format,
+  AES-256-GCM-SIV (`sz_common::session_cipher`), which always reports a wrong
+  key. Their signatures name the hash key.
 - `SessionEncryption` and `declare_session_interface!` in `sz_common`, and a
   per-session form of the AES, post-quantum and dummy plugins. They read their
   keys from the settings, never from the environment.

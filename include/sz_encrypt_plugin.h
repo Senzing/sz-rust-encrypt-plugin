@@ -178,8 +178,10 @@ typedef int64_t (*SzEncryptionTransformFuncPtr)(uint64_t handle,
 
 /**
  * The table `SzEncryption_GetApi` returns. It lives as long as the library is
- * loaded. Later versions only add members at the end; `struct_size` says how
- * many this one has.
+ * loaded. A later version only adds members at the end, so a caller may use a
+ * table whose `abi_version` is higher than its own; `struct_size` says how many
+ * members there are. `decrypt_deterministic` may be NULL, for a plugin whose
+ * deterministic output cannot be reversed; no other member may.
  */
 typedef struct SzEncryptionPluginApi {
   size_t structSize;

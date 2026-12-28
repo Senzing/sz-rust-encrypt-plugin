@@ -109,8 +109,10 @@ pub type SzEncryptionTransformFuncPtr = Option<
 >;
 
 /// The table `SzEncryption_GetApi` returns. It lives as long as the library is
-/// loaded. Later versions only add members at the end; `struct_size` says how
-/// many this one has.
+/// loaded. A later version only adds members at the end, so a caller may use a
+/// table whose `abi_version` is higher than its own; `struct_size` says how many
+/// members there are. `decrypt_deterministic` may be NULL, for a plugin whose
+/// deterministic output cannot be reversed; no other member may.
 #[repr(C)]
 pub struct SzEncryptionPluginApi {
     pub struct_size: libc::size_t,
@@ -214,7 +216,7 @@ pub trait SessionEncryption: Send + Sync + Sized + 'static {
     /// environment: it is shared by every session of the process.
     fn open(settings: &SessionSettings) -> Result<Self>;
 
-    /// Identifies the data format and key; at most 25 characters.
+    /// Identifies the data format and the hash key; at most 25 characters.
     fn signature(&self) -> &str;
 
     /// Whether data written under `signature` can be read by this provider.

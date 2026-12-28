@@ -261,7 +261,8 @@ the data again. Use a random hash key, keep it wrapped by a KMS key, and rotate
 the KMS key. Never use a passphrase.
 
 **The value key can change** while the repository is in use. The AES and
-post-quantum plugins use separate keys and these settings (keys in hex):
+post-quantum plugins use AES-256-GCM-SIV with separate keys, and these settings
+(keys in hex):
 
 | Setting | AES | Post-quantum |
 | --- | --- | --- |
@@ -369,6 +370,9 @@ Per the [Senzing encryption plugin spec](https://github.com/Senzing/senzing-data
 | Post-quantum | `GCMSIV_MLKEM1024_<key check>` | `SZ_PQ_DECAP_KEY`, `SZ_PQ_WRAPPED_KEY`   |
 | AES          | `AES256_CBC_v1.0`              | `SZ_AES_KEY`, `SZ_AES_IV`                |
 | Dummy        | `DUMMY_XOR_v1.0`               | `SZ_DUMMY_KEY`                           |
+
+The per-session interface stores other formats, so its signatures differ: `GCMSIV_MLKEM_v2_<key check>`,
+`AES256GCMSIV_v2_<key check>` (the check value names the hash key) and `DUMMY_XOR_v2.0`.
 
 ### Security caveats
 

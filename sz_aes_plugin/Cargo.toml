@@ -11,10 +11,9 @@ name = "sz_aes_encrypt_plugin"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-sz_common = { workspace = true }
+sz_common = { workspace = true, features = ["session-cipher"] }
 aes = { workspace = true }
 cbc = { workspace = true }
-getrandom = { workspace = true }
 base64 = { workspace = true }
 zeroize = { workspace = true }
 libc = { workspace = true }

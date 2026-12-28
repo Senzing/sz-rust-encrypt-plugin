@@ -4,10 +4,11 @@
 //! output starts with a mark for its mode, so a test sees a value that was
 //! never encrypted, or that was written by the other mode.
 
-use crate::DUMMY_SIGNATURE;
 use sz_common::{EncryptionError, Result, SessionEncryption, SessionSettings, parse_hex_string};
 use zeroize::Zeroizing;
 
+/// Not the original interface's signature: its values look different.
+const SIGNATURE: &str = "DUMMY_XOR_v2.0";
 const VALUE_MARK: &[u8] = b"ENC:";
 const DETERMINISTIC_MARK: &[u8] = b"DET:";
 
@@ -52,7 +53,7 @@ impl SessionEncryption for DummySession {
     }
 
     fn signature(&self) -> &str {
-        DUMMY_SIGNATURE
+        SIGNATURE
     }
 
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {

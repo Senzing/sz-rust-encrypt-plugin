@@ -6,6 +6,8 @@
 pub mod c_interface_macro;
 pub mod errors;
 pub mod key_ring;
+#[cfg(feature = "session-cipher")]
+pub mod session_cipher;
 pub mod session_interface;
 pub mod traits;
 pub mod utils;

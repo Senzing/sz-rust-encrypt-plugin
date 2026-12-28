@@ -1,122 +1,47 @@
-//! AES-256-CBC with a key per session.
-//!
-//! - Values: `key ID (1) || random IV (16) || ciphertext` under the value key,
-//!   which can be replaced while the repository is in use (`KeyRing`).
-//! - Deterministic: `ciphertext` under a separate hash key with a zero IV. The
-//!   hash key can never change: the engine derives keys and references from it.
-//!
-//! CBC does not authenticate. A wrong key is usually, but not always, reported;
-//! the post-quantum plugin (AES-256-GCM-SIV) always reports it.
+//! The AES plugin's per-session form: the keys are in the settings, in hex.
+//! `ENCRYPTION_KEY` is the value key, `ENCRYPTION_HASH_KEY` the hash key.
+//! `sz_common::session_cipher` has the format, AES-256-GCM-SIV. The original
+//! interface keeps AES-256-CBC, which cannot always tell a wrong key.
 
-use aes::Aes256;
-use aes::cipher::block_padding::Pkcs7;
-use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
-use sz_common::{
-    EncryptionError, KeyRing, Result, SessionEncryption, SessionSettings, parse_hex_string,
-};
+use sz_common::session_cipher::{SESSION_KEY_LEN, SessionCipher, SessionKey};
+use sz_common::{EncryptionError, Result, SessionSettings, parse_hex_string};
 use zeroize::Zeroizing;
 
-const KEY_SIZE: usize = 32;
-const BLOCK_SIZE: usize = 16;
-const DETERMINISTIC_IV: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
+/// The hash key's check value follows.
+pub const AES_SESSION_SIGNATURE_PREFIX: &str = "AES256GCMSIV_v2_";
 
-type Key = Zeroizing<[u8; KEY_SIZE]>;
+pub struct AesSession(SessionCipher);
 
-/// Signature of the per-session format.
-pub const AES_SESSION_SIGNATURE: &str = "AES256_CBC_v2.0";
-
-pub struct AesSession {
-    value_keys: KeyRing<Key>,
-    hash_key: Key,
-}
-
-fn parse_key(hex: &str, setting: &str) -> Result<Key> {
+fn parse_key(hex: &str, setting: &str) -> Result<SessionKey> {
     let bytes = Zeroizing::new(parse_hex_string(hex, setting)?);
-    let mut key = Key::default();
-    if bytes.len() != KEY_SIZE {
+    let mut key = SessionKey::default();
+    if bytes.len() != SESSION_KEY_LEN {
         return Err(EncryptionError::InitializationFailed {
-            message: format!("{setting} must be {} hex characters", KEY_SIZE * 2),
+            message: format!("{setting} must be {} hex characters", SESSION_KEY_LEN * 2),
         });
     }
     key.copy_from_slice(&bytes);
     Ok(key)
 }
 
-fn encrypt_cbc(key: &Key, iv: &[u8; BLOCK_SIZE], plaintext: &[u8]) -> Vec<u8> {
-    cbc::Encryptor::<Aes256>::new((&**key).into(), iv.into()).encrypt_padded_vec::<Pkcs7>(plaintext)
+fn open(settings: &SessionSettings) -> Result<SessionCipher> {
+    SessionCipher::from_settings(
+        settings,
+        AES_SESSION_SIGNATURE_PREFIX,
+        "ENCRYPTION_KEY",
+        parse_key,
+    )
 }
 
-fn decrypt_cbc(key: &Key, iv: &[u8; BLOCK_SIZE], ciphertext: &[u8]) -> Result<Vec<u8>> {
-    cbc::Decryptor::<Aes256>::new((&**key).into(), iv.into())
-        .decrypt_padded_vec::<Pkcs7>(ciphertext)
-        .map_err(|_| EncryptionError::DecryptionFailed {
-            message: "wrong key or corrupted data".to_string(),
-        })
-}
-
-impl SessionEncryption for AesSession {
-    fn open(settings: &SessionSettings) -> Result<Self> {
-        let hash_key = parse_key(
-            settings.require("ENCRYPTION_HASH_KEY")?,
-            "ENCRYPTION_HASH_KEY",
-        )?;
-        let value_keys = KeyRing::from_settings(
-            settings,
-            parse_key(settings.require("ENCRYPTION_KEY")?, "ENCRYPTION_KEY")?,
-            |hex| parse_key(hex, sz_common::key_ring::SETTING_PREVIOUS_KEYS),
-        )?;
-        if value_keys.keys().any(|key| **key == *hash_key) {
-            return Err(EncryptionError::InitializationFailed {
-                message: "ENCRYPTION_HASH_KEY must differ from every value key".to_string(),
-            });
-        }
-        Ok(Self {
-            value_keys,
-            hash_key,
-        })
-    }
-
-    fn signature(&self) -> &str {
-        AES_SESSION_SIGNATURE
-    }
-
-    fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
-        let mut iv = [0; BLOCK_SIZE];
-        getrandom::fill(&mut iv).map_err(|_| EncryptionError::EncryptionFailed {
-            message: "the system random number generator failed".to_string(),
-        })?;
-        let (id, key) = self.value_keys.current();
-        let mut stored = vec![id];
-        stored.extend_from_slice(&iv);
-        stored.extend(encrypt_cbc(key, &iv, plaintext));
-        Ok(stored)
-    }
-
-    fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
-        let (_, key, rest) = self.value_keys.key_of(ciphertext)?;
-        let (iv, sealed) =
-            rest.split_first_chunk()
-                .ok_or_else(|| EncryptionError::DecryptionFailed {
-                    message: "the value is too short".to_string(),
-                })?;
-        decrypt_cbc(key, iv, sealed)
-    }
-
-    fn encrypt_deterministic(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
-        Ok(encrypt_cbc(&self.hash_key, &DETERMINISTIC_IV, plaintext))
-    }
-
-    fn decrypt_deterministic(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
-        decrypt_cbc(&self.hash_key, &DETERMINISTIC_IV, ciphertext)
-    }
-}
+sz_common::session_cipher_provider!(AesSession, open);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sz_common::SessionEncryption;
 
     fn hex(byte: u8) -> String {
-        format!("{byte:02x}").repeat(KEY_SIZE)
+        format!("{byte:02x}").repeat(SESSION_KEY_LEN)
     }
 
     fn open(value: u8, hash: u8, more: &[(&str, &str)]) -> Result<AesSession> {
@@ -132,14 +57,15 @@ mod tests {
     }
 
     #[test]
-    fn round_trips_bytes_at_block_edges() {
+    fn round_trips_bytes_at_their_exact_length() {
         let plugin = open(1, 2, &[]).unwrap();
-        for len in [0, 1, 15, 16, 17, 100_000] {
-            let data: Vec<u8> = (0..len).map(|i| (i % 256) as u8).collect();
+        for len in [0, 1, 16, 100_000] {
+            let data = vec![0xFF; len];
             let value = plugin.encrypt(&data).unwrap();
-            assert_eq!(value.len(), 1 + 16 + (len / 16 + 1) * 16);
+            assert_eq!(value.len(), len + 29, "key ID, nonce and tag");
             assert_eq!(plugin.decrypt(&value).unwrap(), data);
             let hash = plugin.encrypt_deterministic(&data).unwrap();
+            assert_eq!(hash.len(), len + 16);
             assert_eq!(plugin.decrypt_deterministic(&hash).unwrap(), data);
         }
     }
@@ -165,23 +91,39 @@ mod tests {
         );
     }
 
-    /// NIST SP 800-38A F.2.5 (CBC-AES256.Encrypt), first block; the IV is
-    /// moved into the plain text because this mode's IV is zero.
+    /// Stored data depends on these bytes: a change here breaks repositories.
     #[test]
-    fn deterministic_output_matches_the_standard() {
-        let key = "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4";
-        let value = hex(1);
-        let plugin = AesSession::open(&SessionSettings::from_pairs([
-            ("ENCRYPTION_KEY", value.as_str()),
-            ("ENCRYPTION_HASH_KEY", key),
-        ]))
-        .unwrap();
-        let plain = parse_hex_string("6bc1bee22e409f96e93d7e117393172a", "plain").unwrap();
-        let input: Vec<u8> = plain.iter().zip(0u8..).map(|(p, iv)| p ^ iv).collect();
+    fn the_stored_format_never_changes() {
+        let plugin = open(1, 2, &[]).unwrap();
+        assert_eq!(plugin.signature(), "AES256GCMSIV_v2_d48baca6");
         assert_eq!(
-            plugin.encrypt_deterministic(&input).unwrap()[..BLOCK_SIZE],
-            parse_hex_string("f58c4c04d6e5f1ba779eabfb5f7bfbd6", "cipher").unwrap()
+            plugin.encrypt_deterministic(b"data").unwrap(),
+            parse_hex_string("6b4cd0841078caa543c61fe8e043c817cd861cfc", "pinned").unwrap()
         );
+        let value = parse_hex_string(
+            "00456903d5146aa4050b2624d682815a7f908f5b8bf477c4d51e0ec765873979ac",
+            "pinned",
+        )
+        .unwrap();
+        assert_eq!(plugin.decrypt(&value).unwrap(), b"data");
+    }
+
+    #[test]
+    fn a_wrong_key_is_always_reported() {
+        let plugin = open(1, 2, &[]).unwrap();
+        // The value key was replaced, but its ID was not.
+        let same_id = open(3, 2, &[]).unwrap();
+        for _ in 0..2_000 {
+            let value = plugin.encrypt(b"data").unwrap();
+            assert!(same_id.decrypt(&value).is_err());
+        }
+        let other_hash_key = open(1, 4, &[]).unwrap();
+        assert!(
+            other_hash_key
+                .validate_signature(plugin.signature())
+                .is_err()
+        );
+        assert!(same_id.validate_signature(plugin.signature()).is_ok());
     }
 
     #[test]
@@ -209,7 +151,10 @@ mod tests {
     fn refuses_bad_settings_without_quoting_keys() {
         assert!(open(1, 1, &[]).is_err(), "one key for both uses");
         let previous = format!("1:{}", hex(2));
-        assert!(open(1, 2, &[("ENCRYPTION_PREVIOUS_KEYS", &previous)]).is_err());
+        assert!(
+            open(1, 2, &[("ENCRYPTION_PREVIOUS_KEYS", &previous)]).is_err(),
+            "an earlier value key is the hash key"
+        );
         let error = AesSession::open(&SessionSettings::from_pairs([
             ("ENCRYPTION_KEY", "abcd"),
             ("ENCRYPTION_HASH_KEY", hex(2).as_str()),

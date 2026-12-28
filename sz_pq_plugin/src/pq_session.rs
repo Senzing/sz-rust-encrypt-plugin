@@ -1,160 +1,47 @@
-//! AES-256-GCM-SIV with keys per session, each wrapped with ML-KEM-1024.
-//!
-//! - Values: `key ID (1) || nonce (12) || ciphertext || tag (16)` with a random
-//!   nonce, under the value key, which can be replaced while the repository is
-//!   in use (`KeyRing`). The key ID is authenticated.
-//! - Deterministic: `ciphertext || tag` under a separate hash key with a zero
-//!   nonce. The hash key can never change: the engine derives keys and
-//!   references from it. It can be wrapped again (`rewrap_data_key`).
-//!
-//! Nothing is padded, so a stored value shows its exact length.
+//! The post-quantum plugin's per-session form: every key is wrapped with
+//! ML-KEM-1024. `sz_common::session_cipher` has the format, AES-256-GCM-SIV.
 //!
 //! Settings: `ENCRYPTION_KEY` is the decapsulation key seed that unwraps
-//! `ENCRYPTION_WRAPPED_KEY` (the value key), `ENCRYPTION_HASH_KEY` (the wrapped
-//! hash key) and the keys of `ENCRYPTION_PREVIOUS_KEYS`; all hex.
+//! `ENCRYPTION_WRAPPED_KEY` (the value key), `ENCRYPTION_HASH_KEY` (the hash
+//! key) and the keys of `ENCRYPTION_PREVIOUS_KEYS`; all hex. The hash key can
+//! never change, but it can be wrapped again (`rewrap_data_key`).
 
-use crate::key_wrap::{
-    DECAP_SEED_LEN, WRAPPED_KEY_LEN, decode_hex_secret, key_check_value, unwrap_data_key,
-};
-use aes_gcm_siv::aead::{Aead, Generate, KeyInit, Payload};
-use aes_gcm_siv::{Aes256GcmSiv, Nonce};
-use sz_common::key_ring::SETTING_PREVIOUS_KEYS;
-use sz_common::{EncryptionError, KeyRing, Result, SessionEncryption, SessionSettings};
-use zeroize::Zeroizing;
+use crate::key_wrap::{DECAP_SEED_LEN, WRAPPED_KEY_LEN, decode_hex_secret, unwrap_data_key};
+use sz_common::session_cipher::{SessionCipher, SessionKey};
+use sz_common::{EncryptionError as Error, Result, SessionSettings};
 
-const NONCE_LEN: usize = 12;
-const AAD_DETERMINISTIC: &[u8] = b"sz_pq_plugin/v2/deterministic";
-const AAD_VALUE: &[u8] = b"sz_pq_plugin/v2/value/";
-
-/// Signature prefix of the per-session format; the hash key's check value follows.
+/// The hash key's check value follows.
 pub const SESSION_SIGNATURE_PREFIX: &str = "GCMSIV_MLKEM_v2_";
 
-/// Boxed: moving the provider must not copy a key schedule.
-type Cipher = Box<Aes256GcmSiv>;
+pub struct PqSession(SessionCipher);
 
-pub struct PqSession {
-    value_keys: KeyRing<Cipher>,
-    hash_key: Cipher,
-    signature: String,
-}
-
-fn failed(message: String) -> EncryptionError {
-    EncryptionError::InitializationFailed { message }
-}
-
-fn decode_exact(hex: &str, setting: &str, len: usize) -> Result<Zeroizing<Vec<u8>>> {
-    let bytes = decode_hex_secret(hex, setting)?;
-    if bytes.len() != len {
-        return Err(failed(format!(
-            "{setting} must be {} hex characters",
-            len * 2
-        )));
-    }
-    Ok(bytes)
-}
-
-fn value_aad(id: u8) -> Vec<u8> {
-    [AAD_VALUE, &[id]].concat()
-}
-
-fn seal(cipher: &Aes256GcmSiv, nonce: &Nonce, aad: &[u8], msg: &[u8]) -> Result<Vec<u8>> {
-    cipher
-        .encrypt(nonce, Payload { msg, aad })
-        .map_err(|_| EncryptionError::EncryptionFailed {
-            message: "AES-GCM-SIV encryption failed".to_string(),
-        })
-}
-
-fn open_sealed(cipher: &Aes256GcmSiv, nonce: &Nonce, aad: &[u8], msg: &[u8]) -> Result<Vec<u8>> {
-    cipher
-        .decrypt(nonce, Payload { msg, aad })
-        .map_err(|_| EncryptionError::DecryptionFailed {
-            message: "authentication failed (wrong key or corrupted data)".to_string(),
-        })
-}
-
-impl SessionEncryption for PqSession {
-    fn open(settings: &SessionSettings) -> Result<Self> {
-        let seed = decode_exact(
-            settings.require("ENCRYPTION_KEY")?,
-            "ENCRYPTION_KEY",
-            DECAP_SEED_LEN,
-        )?;
-        let mut data_keys = Vec::new();
-        let mut unwrap = |hex: &str, setting: &str| -> Result<Cipher> {
-            let key = unwrap_data_key(&seed, &decode_exact(hex, setting, WRAPPED_KEY_LEN)?)?;
-            let cipher = Box::new(Aes256GcmSiv::new((&**key).into()));
-            data_keys.push(key);
-            Ok(cipher)
-        };
-        // The hash key is unwrapped first: the check below compares it with the rest.
-        let hash_key = unwrap(
-            settings.require("ENCRYPTION_HASH_KEY")?,
-            "ENCRYPTION_HASH_KEY",
-        )?;
-        let current = unwrap(
-            settings.require("ENCRYPTION_WRAPPED_KEY")?,
-            "ENCRYPTION_WRAPPED_KEY",
-        )?;
-        let value_keys =
-            KeyRing::from_settings(settings, current, |hex| unwrap(hex, SETTING_PREVIOUS_KEYS))?;
-        if let Some((hash, values)) = data_keys.split_first()
-            && values.iter().any(|value| ***value == ***hash)
-        {
-            return Err(failed(
-                "ENCRYPTION_HASH_KEY must differ from every value key".to_string(),
-            ));
+fn open(settings: &SessionSettings) -> Result<SessionCipher> {
+    let decode = |hex: &str, setting: &str, len: usize| {
+        let bytes = decode_hex_secret(hex, setting)?;
+        if bytes.len() != len {
+            return Err(Error::InitializationFailed {
+                message: format!("{setting} must be {} hex characters", len * 2),
+            });
         }
-        let signature = format!("{SESSION_SIGNATURE_PREFIX}{}", key_check_value(&hash_key)?);
-        Ok(Self {
-            value_keys,
-            hash_key,
-            signature,
-        })
-    }
-
-    /// Names the format and the hash key, so it survives a change of value key.
-    fn signature(&self) -> &str {
-        &self.signature
-    }
-
-    fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
-        let nonce = Nonce::try_generate().map_err(|_| EncryptionError::EncryptionFailed {
-            message: "the system random number generator failed".to_string(),
-        })?;
-        let (id, cipher) = self.value_keys.current();
-        let sealed = seal(cipher, &nonce, &value_aad(id), plaintext)?;
-        Ok([&[id], nonce.as_slice(), &sealed].concat())
-    }
-
-    fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
-        let (id, cipher, rest) = self.value_keys.key_of(ciphertext)?;
-        let (nonce, sealed) = rest.split_first_chunk::<NONCE_LEN>().ok_or_else(|| {
-            EncryptionError::DecryptionFailed {
-                message: "the value is too short".to_string(),
-            }
-        })?;
-        open_sealed(cipher, &Nonce::from(*nonce), &value_aad(id), sealed)
-    }
-
-    fn encrypt_deterministic(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
-        seal(
-            &self.hash_key,
-            &Nonce::default(),
-            AAD_DETERMINISTIC,
-            plaintext,
-        )
-    }
-
-    fn decrypt_deterministic(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
-        open_sealed(
-            &self.hash_key,
-            &Nonce::default(),
-            AAD_DETERMINISTIC,
-            ciphertext,
-        )
-    }
+        Ok(bytes)
+    };
+    let seed = decode(
+        settings.require("ENCRYPTION_KEY")?,
+        "ENCRYPTION_KEY",
+        DECAP_SEED_LEN,
+    )?;
+    let unwrap = |hex: &str, setting: &str| -> Result<SessionKey> {
+        unwrap_data_key(&seed, &decode(hex, setting, WRAPPED_KEY_LEN)?)
+    };
+    SessionCipher::from_settings(
+        settings,
+        SESSION_SIGNATURE_PREFIX,
+        "ENCRYPTION_WRAPPED_KEY",
+        unwrap,
+    )
 }
+
+sz_common::session_cipher_provider!(PqSession, open);
 
 #[cfg(test)]
 mod tests {
@@ -163,6 +50,9 @@ mod tests {
     use crate::key_wrap::{
         generate_data_key, generate_keypair, rewrap_data_key, to_hex, wrap_data_key,
     };
+
+    use sz_common::{EncryptionError, SessionEncryption};
+    use zeroize::Zeroizing;
 
     /// A key pair and what it takes to wrap keys for it.
     struct Kms {

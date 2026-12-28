@@ -10,3 +10,8 @@ description = "Common utilities and traits for Senzing encryption plugins"
 thiserror = { workspace = true }
 libc = { workspace = true }
 zeroize = { workspace = true }
+aes-gcm-siv = { workspace = true, optional = true }
+
+[features]
+# AES-256-GCM-SIV under a session's value and hash keys
+session-cipher = ["dep:aes-gcm-siv"]

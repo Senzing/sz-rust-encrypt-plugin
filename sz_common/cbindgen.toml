@@ -14,6 +14,7 @@ cpp_compat = true
 rename_fields = "CamelCase"
 
 [export]
+exclude = ["SESSION_KEY_LEN"]
 include = [
     "CParameterTuple",
     "CParameterList",
