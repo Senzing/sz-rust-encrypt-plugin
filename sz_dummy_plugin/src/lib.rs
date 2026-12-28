@@ -5,9 +5,11 @@
 
 mod c_interface;
 mod dummy_encryption;
+mod dummy_session;
 
 pub use c_interface::*;
 pub use dummy_encryption::DummyEncryption;
+pub use dummy_session::DummySession;
 pub use sz_common::{EncryptionError, EncryptionProvider, Result};
 
 /// Plugin signature for dummy encryption

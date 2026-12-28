@@ -13,7 +13,8 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 sz_common = { path = "sz_common", version = "0.1.0" }
-aes = "0.9"
+# zeroize: clears the round keys, also those inside aes-gcm-siv
+aes = { version = "0.9", features = ["zeroize"] }
 cbc = "0.2"
 aes-gcm-siv = { version = "0.12", features = ["zeroize"] }
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }

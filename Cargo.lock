@@ -390,8 +390,10 @@ dependencies = [
 name = "sz_common"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm-siv",
  "libc",
  "thiserror",
+ "zeroize",
 ]
 
 [[package]]
