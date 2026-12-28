@@ -26,6 +26,46 @@
 #define G2_ENCRYPTION_PLUGIN___FAILED_SIGNATURE_VALIDATION -30
 
 /**
+ * Version of the per-session interface.
+ */
+#define SZ_ENCRYPTION_ABI_VERSION 2
+
+/**
+ * The call succeeded.
+ */
+#define SZ_ENCRYPTION___SUCCESS 0
+
+/**
+ * Any failure without a code of its own.
+ */
+#define SZ_ENCRYPTION___ERROR -1
+
+/**
+ * The output buffer is too small; `*result_size` holds the size needed.
+ */
+#define SZ_ENCRYPTION___OUTPUT_BUFFER_SIZE_ERROR -5
+
+/**
+ * The plugin cannot go on, or the handle is not open.
+ */
+#define SZ_ENCRYPTION___CRITICAL_ERROR -20
+
+/**
+ * The signature belongs to another key or format.
+ */
+#define SZ_ENCRYPTION___FAILED_SIGNATURE_VALIDATION -30
+
+/**
+ * The data does not decrypt: it is corrupt or was written with another key.
+ */
+#define SZ_ENCRYPTION___CANNOT_DECRYPT -40
+
+/**
+ * A service the plugin needs (such as a KMS) did not answer; retrying may work.
+ */
+#define SZ_ENCRYPTION___UNAVAILABLE -50
+
+/**
  * FFI-compatible parameter tuple matching `CParameterTuple` from the Senzing spec.
  */
 typedef struct CParameterTuple {
@@ -96,5 +136,68 @@ typedef int64_t (*G2EncryptionPluginDecryptDataFieldDeterministicFuncPtr)(const 
                                                                           char*,
                                                                           size_t,
                                                                           size_t*);
+
+typedef int64_t (*SzEncryptionOpenFuncPtr)(const struct CParameterList *settings,
+                                           uint64_t *handle,
+                                           char *error,
+                                           size_t max_error_size,
+                                           size_t *error_size);
+
+typedef int64_t (*SzEncryptionCloseFuncPtr)(uint64_t handle,
+                                            char *error,
+                                            size_t max_error_size,
+                                            size_t *error_size);
+
+typedef int64_t (*SzEncryptionSignatureFuncPtr)(uint64_t handle,
+                                                uint8_t *signature,
+                                                size_t max_signature_size,
+                                                size_t *signature_size,
+                                                char *error,
+                                                size_t max_error_size,
+                                                size_t *error_size);
+
+typedef int64_t (*SzEncryptionValidateSignatureFuncPtr)(uint64_t handle,
+                                                        const uint8_t *signature,
+                                                        size_t signature_size,
+                                                        char *error,
+                                                        size_t max_error_size,
+                                                        size_t *error_size);
+
+/**
+ * `encrypt`, `decrypt` and their deterministic forms.
+ */
+typedef int64_t (*SzEncryptionTransformFuncPtr)(uint64_t handle,
+                                                const uint8_t *input,
+                                                size_t input_size,
+                                                uint8_t *result,
+                                                size_t max_result_size,
+                                                size_t *result_size,
+                                                char *error,
+                                                size_t max_error_size,
+                                                size_t *error_size);
+
+/**
+ * The table `SzEncryption_GetApi` returns. It lives as long as the library is
+ * loaded. Later versions only add members at the end; `struct_size` says how
+ * many this one has.
+ */
+typedef struct SzEncryptionPluginApi {
+  size_t structSize;
+  uint32_t abiVersion;
+  SzEncryptionOpenFuncPtr open;
+  SzEncryptionCloseFuncPtr close;
+  SzEncryptionSignatureFuncPtr signature;
+  SzEncryptionValidateSignatureFuncPtr validateSignature;
+  SzEncryptionTransformFuncPtr encrypt;
+  SzEncryptionTransformFuncPtr decrypt;
+  SzEncryptionTransformFuncPtr encryptDeterministic;
+  SzEncryptionTransformFuncPtr decryptDeterministic;
+} SzEncryptionPluginApi;
+
+/**
+ * `SzEncryption_GetApi`: the table for an engine that supports interface
+ * versions up to `engine_version`, or NULL when the plugin has none that old.
+ */
+typedef const struct SzEncryptionPluginApi *(*SzEncryptionGetApiFuncPtr)(uint32_t engine_version);
 
 #endif  /* SZ_ENCRYPT_PLUGIN_H */

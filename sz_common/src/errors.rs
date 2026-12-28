@@ -82,6 +82,16 @@ pub enum EncryptionError {
         signature: String,
     },
 
+    /// A service the plugin needs, such as a KMS, did not answer.
+    ///
+    /// Retrying may work. The original interface has no code for it and reports
+    /// a simple error.
+    #[error("Unavailable: {message}")]
+    Unavailable {
+        /// What could not be reached
+        message: String,
+    },
+
     /// Internal plugin error.
     ///
     /// This covers unexpected errors such as threading issues, memory
@@ -120,6 +130,7 @@ impl EncryptionError {
             EncryptionError::InvalidInput { .. }
             | EncryptionError::EncryptionFailed { .. }
             | EncryptionError::DecryptionFailed { .. }
+            | EncryptionError::Unavailable { .. }
             | EncryptionError::InitializationFailed { .. } => G2_ENCRYPTION_PLUGIN___SIMPLE_ERROR,
         }
     }

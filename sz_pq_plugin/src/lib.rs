@@ -10,9 +10,11 @@
 mod c_interface;
 pub mod key_wrap;
 mod pq_encryption;
+mod pq_session;
 
 pub use c_interface::*;
 pub use pq_encryption::{ENV_DECAP_KEY, ENV_WRAPPED_KEY, PqEncryption};
+pub use pq_session::PqSession;
 pub use sz_common::{EncryptionError, EncryptionProvider, Result};
 
 /// Signature prefix: identifies the on-disk data format. The full signature

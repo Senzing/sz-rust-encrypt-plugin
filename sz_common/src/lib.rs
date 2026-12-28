@@ -5,11 +5,15 @@
 
 pub mod c_interface_macro;
 pub mod errors;
+pub mod key_ring;
+pub mod session_interface;
 pub mod traits;
 pub mod utils;
 
 // Re-export commonly used types
 pub use errors::{EncryptionError, Result};
+pub use key_ring::KeyRing;
+pub use session_interface::{SessionEncryption, SessionSettings};
 pub use traits::EncryptionProvider;
 pub use utils::*;
 

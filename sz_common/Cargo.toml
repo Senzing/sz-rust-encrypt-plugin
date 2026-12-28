@@ -9,3 +9,4 @@ description = "Common utilities and traits for Senzing encryption plugins"
 [dependencies]
 thiserror = { workspace = true }
 libc = { workspace = true }
+zeroize = { workspace = true }

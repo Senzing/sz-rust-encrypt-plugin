@@ -381,6 +381,7 @@ dependencies = [
  "aes",
  "base64",
  "cbc",
+ "getrandom",
  "libc",
  "sz_common",
  "zeroize",
@@ -392,6 +393,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "thiserror",
+ "zeroize",
 ]
 
 [[package]]
