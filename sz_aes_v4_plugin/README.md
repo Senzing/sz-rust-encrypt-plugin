@@ -15,12 +15,16 @@ For a new repository, use [`sz_aes_plugin`](../sz_aes_plugin/README.md).
 | Output | ASCII: `ENC:` and the base64 of `IV (16) ‖ AES-256-CBC(value, PKCS#7 padding)`. An empty value is `ENC:` |
 
 Both settings must be the ones V4 used. The key decides whether a value can be read. The IV decides whether a value
-that is stored again is the same, and the engine finds values by comparing them.
+that is stored again is the same, and the engine finds values by comparing them. V4 also took a `+` in place of the
+first digit of a hex pair; write such a pair with a `0`.
+
+As in V4, a value must be UTF-8 text, and one NUL byte at its end is dropped.
 
 ## Weaknesses of this format
 
 They cannot be fixed without encrypting the data again:
 
 - One fixed IV: equal values look equal in every field, and so do equal beginnings of values.
-- No authentication: an edited value, or a wrong key, can give wrong data without an error.
+- No authentication: an edited value can give wrong data without an error. A wrong key is noticed because the result
+  is not UTF-8 text.
 - The signature names only the format, so it does not notice another key or IV.

@@ -7,12 +7,13 @@
 //!
 //! For a repository that V4 encrypted with that plugin. A new repository
 //! should use `sz_aes_plugin`: this format has one fixed IV and no
-//! authentication, so equal values look equal, and an edited value or a wrong
-//! key is not always noticed.
+//! authentication, so equal values look equal, and an edited value is not
+//! always noticed.
 //!
 //! Format: `ENC:` and the standard Base64 of
 //! `IV (16) || AES-256-CBC(value, PKCS#7 padding)`. An empty value is `ENC:`.
-//! Both kinds of call give the same output.
+//! Both kinds of call give the same output. A value is UTF-8 text; what does
+//! not decrypt to that is refused, which is how a wrong key is noticed.
 
 use aes::Aes256;
 use aes::cipher::block_padding::Pkcs7;
@@ -39,6 +40,11 @@ fn not_ours() -> EncryptionError {
     EncryptionError::DecryptionFailed {
         message: "wrong key or corrupted data".to_string(),
     }
+}
+
+/// The V4 plugin took one NUL at the end for a terminator.
+fn without_terminator(bytes: &[u8]) -> &[u8] {
+    bytes.strip_suffix(b"\0").unwrap_or(bytes)
 }
 
 impl SessionEncryption for AesV4 {
@@ -68,6 +74,12 @@ impl SessionEncryption for AesV4 {
     }
 
     fn encrypt_deterministic(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
+        let plaintext = without_terminator(plaintext);
+        if std::str::from_utf8(plaintext).is_err() {
+            return Err(EncryptionError::InvalidInput {
+                message: "the value is not UTF-8".to_string(),
+            });
+        }
         if plaintext.is_empty() {
             return Ok(PREFIX.to_vec());
         }
@@ -87,7 +99,9 @@ impl SessionEncryption for AesV4 {
     }
 
     fn decrypt_deterministic(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
-        let text = ciphertext.strip_prefix(PREFIX).ok_or_else(not_ours)?;
+        let text = without_terminator(ciphertext)
+            .strip_prefix(PREFIX)
+            .ok_or_else(not_ours)?;
         if text.is_empty() {
             return Ok(Vec::new());
         }
@@ -97,8 +111,10 @@ impl SessionEncryption for AesV4 {
             .ok_or_else(not_ours)?;
         cbc::Decryptor::<Aes256>::new((&**self.key).into(), (&*iv).into())
             .decrypt_padded::<Pkcs7>(data)
+            .ok()
+            .filter(|value| std::str::from_utf8(value).is_ok())
             .map(<[u8]>::to_vec)
-            .map_err(|_| not_ours())
+            .ok_or_else(not_ours)
     }
 }
 
@@ -159,10 +175,29 @@ mod tests {
         let plugin = open(KEY, IV).unwrap();
         assert_eq!(plugin.output_format(), OutputFormat::Ascii);
         for len in 0..200 {
-            let stored = plugin.encrypt(&vec![0xFF; len]).unwrap();
+            let value = "é".repeat(len);
+            let stored = plugin.encrypt(value.as_bytes()).unwrap();
             assert!(stored.iter().all(|byte| (0x20..=0x7E).contains(byte)));
-            assert_eq!(plugin.decrypt(&stored).unwrap(), vec![0xFF; len]);
+            assert_eq!(plugin.decrypt(&stored).unwrap(), value.as_bytes());
         }
+    }
+
+    /// As v0.6.1 did: values are text, and one NUL at the end is no part of them.
+    #[test]
+    fn takes_the_values_that_v4_took() {
+        let plugin = open(KEY, IV).unwrap();
+        let (plain, stored) = MADE_BY_V0_6_1[2];
+        let with_nul = [plain.as_bytes(), b"\0"].concat();
+        assert_eq!(plugin.encrypt(&with_nul).unwrap(), stored.as_bytes());
+        assert_eq!(plugin.encrypt(b"\0").unwrap(), b"ENC:");
+        assert_eq!(plugin.decrypt(b"ENC:\0").unwrap(), b"");
+        let two = [plain.as_bytes(), b"\0\0"].concat();
+        assert_eq!(
+            plugin.decrypt(&plugin.encrypt(&two).unwrap()).unwrap(),
+            with_nul
+        );
+        let error = plugin.encrypt(b"\xFFx").unwrap_err();
+        assert!(matches!(error, EncryptionError::InvalidInput { .. }));
     }
 
     #[test]
@@ -184,12 +219,11 @@ mod tests {
         let plugin = open(KEY, IV).unwrap();
         let other_key = open(&"11".repeat(KEY_LEN), IV).unwrap();
         let mut noticed = 0;
-        for i in 0..256 {
+        for i in 0..4096 {
             let stored = plugin.encrypt(format!("value {i}").as_bytes()).unwrap();
             noticed += usize::from(other_key.decrypt(&stored).is_err());
         }
-        // The format cannot notice every wrong key; the engine checks more.
-        assert!(noticed > 240, "{noticed}");
+        assert_eq!(noticed, 4096);
         for bad in [
             "",
             "plain",
