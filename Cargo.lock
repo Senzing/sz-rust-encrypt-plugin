@@ -378,10 +378,16 @@ dependencies = [
 name = "sz_aes_plugin"
 version = "0.1.0"
 dependencies = [
+ "sz_common",
+]
+
+[[package]]
+name = "sz_aes_v4_plugin"
+version = "0.1.0"
+dependencies = [
  "aes",
  "base64",
  "cbc",
- "libc",
  "sz_common",
  "zeroize",
 ]
@@ -390,8 +396,10 @@ dependencies = [
 name = "sz_common"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "aes-gcm-siv",
  "libc",
+ "polyval",
  "thiserror",
  "zeroize",
 ]
@@ -400,8 +408,6 @@ dependencies = [
 name = "sz_dummy_plugin"
 version = "0.1.0"
 dependencies = [
- "base64",
- "libc",
  "sz_common",
  "zeroize",
 ]
@@ -410,12 +416,8 @@ dependencies = [
 name = "sz_pq_plugin"
 version = "0.1.0"
 dependencies = [
- "aes",
  "aes-gcm-siv",
- "base64",
- "libc",
  "ml-kem",
- "polyval",
  "sha3",
  "sz_common",
  "zeroize",

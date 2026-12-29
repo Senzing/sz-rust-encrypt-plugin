@@ -1,0 +1,18 @@
+[package]
+name = "sz_aes_v4_plugin"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+rust-version.workspace = true
+description = "Senzing V5 plugin that keeps the stored format of the V4 AES-256-CBC example plugin"
+
+[lib]
+name = "sz_aes_v4_encrypt_plugin"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sz_common = { workspace = true }
+aes = { workspace = true }
+cbc = { workspace = true }
+base64 = { workspace = true }
+zeroize = { workspace = true }

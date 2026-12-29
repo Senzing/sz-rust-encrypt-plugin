@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Breaking (for Senzing V5)
+
+- The plugins have only the interface of Senzing V5, `SzEncryption_GetApi`. The eight `G2Encryption_*` functions,
+  `EncryptionProvider`, `declare_c_interface!`, their types and constants in the header, and the environment variables
+  `SZ_AES_KEY`, `SZ_AES_IV`, `SZ_DUMMY_KEY`, `SZ_PQ_DECAP_KEY` and `SZ_PQ_WRAPPED_KEY` (except in `sz_pq_keytool`) are
+  gone. Plugins for V4 are on `main`.
+- `SZ_ENCRYPTION_ABI_VERSION` is 3: the new last member `outputFormat` says whether a session's output is always
+  printable ASCII, so that a store with text columns need not encode it.
+- The dummy plugin without a key returns printable ASCII: `%` and bytes outside 0x20 to 0x7E are escaped.
+
+### Added
+
+- `sz_aes_v4_plugin`: the V4 AES example plugin's format (key, output and signature unchanged) through the interface of
+  V5. Its tests hold values that the released v0.6.1 plugin wrote.
+- README: how to move a V4 plugin to V5, and what the stored values disclose.
+- `examples/test_plugin.c` replaces the three C examples: it loads any plugin with `dlopen`, as Senzing does.
+
+### Security
+
+- Keys in hex are decoded without leaving fragments in freed memory (`sz_common::decode_hex_secret`, before only in the
+  post-quantum plugin). `parse_hex_string` is gone.
+- The error for a wrong signature gives its length and no longer quotes it.
+
+## Before the V5 branch dropped the V4 interface
+
 ### Added
 
 - Per-session C interface, beside the original one: `SzEncryption_GetApi`

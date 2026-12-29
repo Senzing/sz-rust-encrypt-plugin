@@ -1,4 +1,4 @@
-//! The per-session C interface, called the way the engine calls it: only
+//! The C interface, called the way the engine calls it: only
 //! through the table `SzEncryption_GetApi` returns.
 
 use std::ffi::{CStr, CString};
@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Barrier, mpsc};
 use std::time::Duration;
 use sz_common::session_interface::*;
-use sz_common::{CParameterList, CParameterTuple, EncryptionError, Result};
+use sz_common::{EncryptionError, Result};
 
 /// Prefixes the data with the session's `KEY`. Some inputs ask for a failure.
 struct Echo {
@@ -35,6 +35,12 @@ impl SessionEncryption for Echo {
     }
     fn signature(&self) -> &str {
         &self.key
+    }
+    fn output_format(&self) -> OutputFormat {
+        match self.key.as_str() {
+            "ascii" => OutputFormat::Ascii,
+            _ => OutputFormat::Binary,
+        }
     }
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
         match plaintext {
@@ -153,7 +159,7 @@ fn encrypt(handle: u64, input: &[u8]) -> (i64, Vec<u8>) {
 
 #[test]
 fn the_table_states_its_version_and_size() {
-    assert_eq!(api().abi_version, 2);
+    assert_eq!(api().abi_version, 3);
     assert_eq!(api().struct_size, size_of::<SzEncryptionPluginApi>());
     assert!(
         SzEncryption_GetApi(1).is_null(),
@@ -250,6 +256,67 @@ fn a_signature_is_checked_per_session() {
         SZ_ENCRYPTION___FAILED_SIGNATURE_VALIDATION
     );
     assert_eq!(close(handle), 0);
+}
+
+#[test]
+fn a_refused_signature_is_not_quoted() {
+    let handle = open(&[("KEY", "sig")]).unwrap();
+    let (mut error, mut size) = ([1; 200], 0);
+    let stored = b"from the repository";
+    // SAFETY: every pointer is valid for the call.
+    let code = unsafe {
+        api().validate_signature.unwrap()(
+            handle,
+            stored.as_ptr(),
+            stored.len(),
+            error.as_mut_ptr(),
+            error.len(),
+            &mut size,
+        )
+    };
+    assert_eq!(code, SZ_ENCRYPTION___FAILED_SIGNATURE_VALIDATION);
+    // SAFETY: the plugin terminates the text.
+    let text = unsafe { CStr::from_ptr(error.as_ptr()) }.to_str().unwrap();
+    assert!(
+        text.contains("19 bytes") && !text.contains("repository"),
+        "{text}"
+    );
+    assert_eq!(close(handle), 0);
+}
+
+#[test]
+fn each_session_states_its_output_format() {
+    let format_of = |handle| {
+        let mut format = 99;
+        // SAFETY: the format is valid; null error pointers are allowed.
+        let code = unsafe {
+            api().output_format.unwrap()(
+                handle,
+                &mut format,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+            )
+        };
+        (code, format)
+    };
+    let ascii = open(&[("KEY", "ascii")]).unwrap();
+    let binary = open(&[("KEY", "b")]).unwrap();
+    assert_eq!(format_of(ascii), (0, SZ_ENCRYPTION_OUTPUT___ASCII));
+    assert_eq!(format_of(binary), (0, SZ_ENCRYPTION_OUTPUT___BINARY));
+    assert_eq!((close(ascii), close(binary)), (0, 0));
+    assert_eq!(format_of(ascii).0, SZ_ENCRYPTION___CRITICAL_ERROR);
+    // SAFETY: a null format is refused.
+    let code = unsafe {
+        api().output_format.unwrap()(
+            binary,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(code, SZ_ENCRYPTION___ERROR);
 }
 
 #[test]

@@ -11,7 +11,14 @@ thiserror = { workspace = true }
 libc = { workspace = true }
 zeroize = { workspace = true }
 aes-gcm-siv = { workspace = true, optional = true }
+# Only to enable `zeroize` on the AES and POLYVAL key schedules inside aes-gcm-siv.
+aes = { workspace = true, optional = true }
+polyval = { workspace = true, optional = true }
 
 [features]
 # AES-256-GCM-SIV under a session's value and hash keys
-session-cipher = ["dep:aes-gcm-siv"]
+session-cipher = ["dep:aes-gcm-siv", "dep:aes", "dep:polyval"]
+
+# cargo-machete cannot see feature-only dependencies.
+[package.metadata.cargo-machete]
+ignored = ["aes", "polyval"]

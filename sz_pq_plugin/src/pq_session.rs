@@ -1,17 +1,16 @@
-//! The post-quantum plugin's per-session form: every key is wrapped with
-//! ML-KEM-1024. `sz_common::session_cipher` has the format, AES-256-GCM-SIV.
+//! The post-quantum plugin: every key is wrapped with ML-KEM-1024. `sz_common::session_cipher` has the format, AES-256-GCM-SIV.
 //!
 //! Settings: `ENCRYPTION_KEY` is the decapsulation key seed that unwraps
 //! `ENCRYPTION_WRAPPED_KEY` (the value key), `ENCRYPTION_HASH_KEY` (the hash
 //! key) and the keys of `ENCRYPTION_PREVIOUS_KEYS`; all hex. The hash key can
 //! never change, but it can be wrapped again (`rewrap_data_key`).
 
-use crate::key_wrap::{DECAP_SEED_LEN, WRAPPED_KEY_LEN, decode_hex_secret, unwrap_data_key};
+use crate::key_wrap::{DECAP_SEED_LEN, WRAPPED_KEY_LEN, unwrap_data_key};
 use sz_common::session_cipher::{SessionCipher, SessionKey};
-use sz_common::{EncryptionError as Error, Result, SessionSettings};
+use sz_common::{EncryptionError as Error, Result, SessionSettings, decode_hex_secret};
 
 /// The hash key's check value follows.
-pub const SESSION_SIGNATURE_PREFIX: &str = "GCMSIV_MLKEM_v2_";
+pub const SIGNATURE_PREFIX: &str = "GCMSIV_MLKEM_v2_";
 
 pub struct PqSession(SessionCipher);
 
@@ -33,15 +32,11 @@ fn open(settings: &SessionSettings) -> Result<SessionCipher> {
     let unwrap = |hex: &str, setting: &str| -> Result<SessionKey> {
         unwrap_data_key(&seed, &decode(hex, setting, WRAPPED_KEY_LEN)?)
     };
-    SessionCipher::from_settings(
-        settings,
-        SESSION_SIGNATURE_PREFIX,
-        "ENCRYPTION_WRAPPED_KEY",
-        unwrap,
-    )
+    SessionCipher::from_settings(settings, SIGNATURE_PREFIX, "ENCRYPTION_WRAPPED_KEY", unwrap)
 }
 
 sz_common::session_cipher_provider!(PqSession, open);
+sz_common::declare_session_interface!(PqSession);
 
 #[cfg(test)]
 mod tests {

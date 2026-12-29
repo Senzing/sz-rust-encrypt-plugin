@@ -1,18 +1,20 @@
-//! Per-session C interface: many keys in one process.
+//! The C interface between Senzing V5 and an encryption plugin.
 //!
-//! The original interface (`c_interface_macro`) keeps one key per process.
-//! Here `open` takes the session's own settings and returns a handle, and
-//! every other call names the handle, so sessions with different keys run side
-//! by side.
+//! `open` takes the session's own settings and returns a handle, and every
+//! other call names the handle, so sessions with different keys run side by
+//! side in one process.
 //!
 //! A plugin exports one symbol, `SzEncryption_GetApi`, which returns a table
-//! of functions. An engine that does not find the symbol uses the original
-//! interface. A plugin may export both.
+//! of functions. Senzing V5 refuses a plugin that does not export it, such as
+//! one with only the eight `G2Encryption_*` functions of V4.
 //!
 //! Rules of the interface:
 //!
-//! - Input and output are bytes. NUL is allowed and no terminator, prefix or
-//!   base64 is added.
+//! - Input and output are bytes. NUL is allowed, and neither side adds a
+//!   terminator. What the output looks like is the plugin's choice.
+//! - `output_format` says whether the output is always printable ASCII. An
+//!   engine that stores text stores such output as it is and encodes any other;
+//!   it refuses output that is not what the plugin said.
 //! - When the output buffer is too small, the call returns
 //!   `SZ_ENCRYPTION___OUTPUT_BUFFER_SIZE_ERROR`, sets `*result_size` to the size
 //!   needed and writes nothing.
@@ -20,7 +22,6 @@
 //! - A handle is never reused: after `close` it is refused.
 //! - Error text never contains the input, the output or a key.
 
-use crate::c_interface_macro::CParameterList;
 use crate::errors::{EncryptionError, Result};
 use std::collections::HashMap;
 use std::ffi::CStr;
@@ -28,8 +29,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, PoisonError, RwLock};
 use zeroize::Zeroizing;
 
-/// Version of the per-session interface.
-pub const SZ_ENCRYPTION_ABI_VERSION: u32 = 2;
+/// Version of the plugin interface.
+pub const SZ_ENCRYPTION_ABI_VERSION: u32 = 3;
 
 /// The call succeeded.
 pub const SZ_ENCRYPTION___SUCCESS: i64 = 0;
@@ -45,6 +46,25 @@ pub const SZ_ENCRYPTION___FAILED_SIGNATURE_VALIDATION: i64 = -30;
 pub const SZ_ENCRYPTION___CANNOT_DECRYPT: i64 = -40;
 /// A service the plugin needs (such as a KMS) did not answer; retrying may work.
 pub const SZ_ENCRYPTION___UNAVAILABLE: i64 = -50;
+
+/// The output can be any bytes.
+pub const SZ_ENCRYPTION_OUTPUT___BINARY: u32 = 0;
+/// Every byte of the output is printable ASCII, 0x20 to 0x7E.
+pub const SZ_ENCRYPTION_OUTPUT___ASCII: u32 = 1;
+
+/// One setting of a session: a name and a value, NUL-terminated.
+#[repr(C)]
+pub struct CParameterTuple {
+    pub param_name: *const libc::c_char,
+    pub param_value: *const libc::c_char,
+}
+
+/// The settings of a session.
+#[repr(C)]
+pub struct CParameterList {
+    pub param_tuples: *mut CParameterTuple,
+    pub num_parameters: libc::size_t,
+}
 
 #[allow(non_camel_case_types)]
 pub type SzEncryptionOpenFuncPtr = Option<
@@ -108,6 +128,20 @@ pub type SzEncryptionTransformFuncPtr = Option<
     ) -> i64,
 >;
 
+/// Writes `SZ_ENCRYPTION_OUTPUT___BINARY` or `SZ_ENCRYPTION_OUTPUT___ASCII`: what
+/// both encrypt calls of this handle return. It cannot change while a repository
+/// exists.
+#[allow(non_camel_case_types)]
+pub type SzEncryptionOutputFormatFuncPtr = Option<
+    unsafe extern "C" fn(
+        handle: u64,
+        format: *mut u32,
+        error: *mut libc::c_char,
+        max_error_size: libc::size_t,
+        error_size: *mut libc::size_t,
+    ) -> i64,
+>;
+
 /// The table `SzEncryption_GetApi` returns. It lives as long as the library is
 /// loaded. A later version only adds members at the end, so a caller may use a
 /// table whose `abi_version` is higher than its own; `struct_size` says how many
@@ -125,6 +159,7 @@ pub struct SzEncryptionPluginApi {
     pub decrypt: SzEncryptionTransformFuncPtr,
     pub encrypt_deterministic: SzEncryptionTransformFuncPtr,
     pub decrypt_deterministic: SzEncryptionTransformFuncPtr,
+    pub output_format: SzEncryptionOutputFormatFuncPtr,
 }
 
 /// `SzEncryption_GetApi`: the table for an engine that supports interface
@@ -208,6 +243,16 @@ impl SessionSettings {
     }
 }
 
+/// What the encrypt calls of a session return.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum OutputFormat {
+    /// Any bytes.
+    Binary = SZ_ENCRYPTION_OUTPUT___BINARY,
+    /// Printable ASCII only, 0x20 to 0x7E.
+    Ascii = SZ_ENCRYPTION_OUTPUT___ASCII,
+}
+
 /// An encryption provider opened by one session, holding that session's keys.
 ///
 /// The keys must be cleared when the value is dropped.
@@ -225,10 +270,14 @@ pub trait SessionEncryption: Send + Sync + Sized + 'static {
             Ok(())
         } else {
             Err(EncryptionError::InvalidSignature {
-                signature: signature.to_string(),
+                length: signature.len(),
             })
         }
     }
+
+    /// What both encrypt functions return. Say `Ascii` only when no input can
+    /// make them return another byte: the engine refuses such output.
+    fn output_format(&self) -> OutputFormat;
 
     /// Encrypt a value that is only read back. Equal inputs should give
     /// different outputs.
@@ -310,7 +359,7 @@ pub trait SessionPlugin: SessionEncryption {
     fn sessions() -> &'static SessionTable<Self>;
 }
 
-/// The error code of the per-session interface for `error`.
+/// The error code of the plugin interface for `error`.
 fn error_code(error: &EncryptionError) -> i64 {
     match error {
         EncryptionError::BufferTooSmall { .. } => SZ_ENCRYPTION___OUTPUT_BUFFER_SIZE_ERROR,
@@ -493,6 +542,27 @@ unsafe extern "C" fn validate_signature<P: SessionPlugin>(
     }
 }
 
+unsafe extern "C" fn output_format<P: SessionPlugin>(
+    handle: u64,
+    format: *mut u32,
+    error: *mut libc::c_char,
+    max_error_size: libc::size_t,
+    error_size: *mut libc::size_t,
+) -> i64 {
+    // SAFETY: the interface requires valid pointers; null ones are refused.
+    unsafe {
+        run(error, max_error_size, error_size, || {
+            if format.is_null() {
+                return Err(EncryptionError::InvalidInput {
+                    message: "the format is null".to_string(),
+                });
+            }
+            *format = P::sessions().get(handle)?.output_format() as u32;
+            Ok(())
+        })
+    }
+}
+
 /// Which of the four transforms a table entry runs.
 trait Transform<P> {
     fn apply(provider: &P, input: &[u8]) -> Result<Vec<u8>>;
@@ -552,10 +622,11 @@ pub const fn session_api<P: SessionPlugin>() -> SzEncryptionPluginApi {
         decrypt: Some(transform::<P, Decrypt>),
         encrypt_deterministic: Some(transform::<P, EncryptDeterministic>),
         decrypt_deterministic: Some(transform::<P, DecryptDeterministic>),
+        output_format: Some(output_format::<P>),
     }
 }
 
-/// Export the per-session interface for a `SessionEncryption` type.
+/// Export the plugin interface for a `SessionEncryption` type.
 ///
 /// ```rust,ignore
 /// sz_common::declare_session_interface!(MySessionEncryption);
@@ -575,7 +646,7 @@ macro_rules! declare_session_interface {
         static SESSION_API: $crate::session_interface::SzEncryptionPluginApi =
             $crate::session_interface::session_api::<$provider>();
 
-        /// The per-session interface, or NULL for an engine older than it.
+        /// The plugin interface, or NULL for an engine older than it.
         #[unsafe(no_mangle)]
         pub extern "C" fn SzEncryption_GetApi(
             engine_version: u32,
