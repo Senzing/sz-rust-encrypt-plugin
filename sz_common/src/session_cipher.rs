@@ -156,9 +156,6 @@ macro_rules! session_cipher_provider {
             fn signature(&self) -> &str {
                 self.0.signature()
             }
-            fn output_format(&self) -> $crate::OutputFormat {
-                $crate::OutputFormat::Binary
-            }
             fn encrypt(&self, plaintext: &[u8]) -> $crate::Result<Vec<u8>> {
                 self.0.encrypt(plaintext)
             }

@@ -10,8 +10,6 @@ All notable changes to this project will be documented in this file.
   `EncryptionProvider`, `declare_c_interface!`, their types and constants in the header, and the environment variables
   `SZ_AES_KEY`, `SZ_AES_IV`, `SZ_DUMMY_KEY`, `SZ_PQ_DECAP_KEY` and `SZ_PQ_WRAPPED_KEY` (except in `sz_pq_keytool`) are
   gone. Plugins for V4 are on `main`.
-- `SZ_ENCRYPTION_ABI_VERSION` is 3: the new last member `outputFormat` says whether a session's output is always
-  printable ASCII, so that a store with text columns need not encode it.
 - The dummy plugin without a key returns printable ASCII: `%` and bytes outside 0x20 to 0x7E are escaped.
 
 ### Added

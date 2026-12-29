@@ -51,14 +51,19 @@ handle, and every other call names the handle, so sessions with different keys r
 | Keys | From the settings (the `DATA_ENCRYPTION` group), never the environment, which all sessions share |
 | Data | Bytes in, bytes out. NUL is allowed, and there is no terminator |
 | Output | The plugin's choice. For a new format, return raw bytes: no prefix and no base64, which only cost space. A plugin that comes from V4 keeps its output exactly as it was |
-| `outputFormat` | `ASCII` when every byte of the output is always 0x20 to 0x7E, else `BINARY` |
 | Small buffer | `-5`, the size needed in `*result_size`, nothing written |
 | Threads | Any call, on any handle, at any time |
 | Handles | Never reused. A closed handle is refused |
 | Error text | Never contains the data, a key or a stored signature |
 
-`outputFormat` lets Senzing store the output in a text column as it is. Senzing encodes binary output for a text
-column itself, and refuses a value that is not what the plugin said. It must not change while a repository exists.
+Senzing tests a plugin when it opens a session, with random UTF-8 text of several sizes: each value must come back
+unchanged, the output must not be the input, the deterministic call must give one output for each input, and a small
+buffer must follow the rule above. A plugin that fails is refused.
+
+The same test shows whether the output is printable ASCII (0x20 to 0x7E). For a store with text columns, Senzing keeps
+such output as it is and base64-encodes any other. A new repository records which, so a plugin's output must not change
+from one to the other while the repository exists: where it was ASCII, a value that comes out as anything else is refused
+and not stored.
 
 | Code | Meaning |
 | --- | --- |
@@ -99,14 +104,15 @@ Your stored data does not change, and must not. In your own plugin:
    byte, with any prefix and base64 the plugin adds.
 2. Replace the eight `G2Encryption_*` functions with the table.
 3. Read the key from the settings of `open`. If a V4 plugin got it from the environment, move it to the settings.
-4. Let `outputFormat` say what the output is. A repository from V4 keeps how it stores values, whatever this says.
-5. Test against values that the V4 plugin wrote: the new one must decrypt them, and must encrypt the same input to the
+4. Test against values that the V4 plugin wrote: the new one must decrypt them, and must encrypt the same input to the
    same bytes (for a random IV, only decrypt).
 
 `sz_aes_v4_plugin` is the AES example plugin of V4 (up to v0.6.1) after these steps. Its tests hold values that v0.6.1
 wrote.
 
-Keep the V4 settings `BASE64_ENCODING` and `SHOULD_ENCRYPT_HASH_TYPE_FIELDS` as they were, too.
+Keep the V4 settings `BASE64_ENCODING` and `SHOULD_ENCRYPT_HASH_TYPE_FIELDS` as they were, too. Senzing V5 reads
+`BASE64_ENCODING` only when it first opens a repository from V4. It checks the setting against a stored value and
+records the result.
 
 ## Writing your own plugin
 
@@ -122,7 +128,7 @@ sz_common = { workspace = true }
 ```
 
 ```rust
-use sz_common::{OutputFormat, Result, SecretBytes, SessionEncryption, SessionSettings, decode_hex_key};
+use sz_common::{Result, SecretBytes, SessionEncryption, SessionSettings, decode_hex_key};
 
 pub struct MySession {
     key: SecretBytes<32>, // wiped on drop
@@ -134,7 +140,6 @@ impl SessionEncryption for MySession {
         Ok(Self { key: decode_hex_key(settings.require(SETTING)?, SETTING)? })
     }
     fn signature(&self) -> &str { "MY_ALG_v1" }
-    fn output_format(&self) -> OutputFormat { OutputFormat::Binary }
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> { todo!() }
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>> { todo!() }
     fn encrypt_deterministic(&self, plaintext: &[u8]) -> Result<Vec<u8>> { todo!() }

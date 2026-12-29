@@ -40,7 +40,7 @@ static const uint8_t VALUE[] = {'J', 'o', 's', 0xC3, 0xA9, '%', 0, 0xFF};
 #define TEXT_SIZE (sizeof VALUE - 2)
 
 static void check_round_trip(uint64_t handle, SzEncryptionTransformFuncPtr encrypt,
-                             SzEncryptionTransformFuncPtr decrypt, uint32_t format, size_t value_size,
+                             SzEncryptionTransformFuncPtr decrypt, size_t value_size,
                              const char* name) {
   uint8_t sealed[BUFFER_SIZE], opened[BUFFER_SIZE];
   size_t sealed_size = 0, opened_size = 0, needed = 0;
@@ -53,8 +53,7 @@ static void check_round_trip(uint64_t handle, SzEncryptionTransformFuncPtr encry
                 &error_size) == SZ_ENCRYPTION___SUCCESS,
         "encrypt");
   check(sealed_size == needed, "the size is the one reported");
-  check(format == SZ_ENCRYPTION_OUTPUT___BINARY || is_printable_ascii(sealed, sealed_size),
-        "the output is what outputFormat says");
+  printf("output: %s\n", is_printable_ascii(sealed, sealed_size) ? "printable ASCII" : "binary");
   if (decrypt == NULL) return; /* allowed for deterministic values */
   check(decrypt(handle, sealed, sealed_size, opened, sizeof opened, &opened_size, error, sizeof error,
                 &error_size) == SZ_ENCRYPTION___SUCCESS,
@@ -70,7 +69,6 @@ int main(int argc, char** argv) {
   uint8_t signature[BUFFER_SIZE];
   size_t signature_size = 0;
   uint64_t handle = 0;
-  uint32_t format = 0;
   size_t value_size = sizeof VALUE;
   void* library;
   int i;
@@ -110,22 +108,18 @@ int main(int argc, char** argv) {
     fprintf(stderr, "open failed: %s\n", error);
     return 1;
   }
-  check(api->outputFormat(handle, &format, error, sizeof error, &error_size) == SZ_ENCRYPTION___SUCCESS,
-        "outputFormat");
   check(api->signature(handle, signature, sizeof signature, &signature_size, error, sizeof error, &error_size) ==
             SZ_ENCRYPTION___SUCCESS,
         "signature");
-  printf("signature %.*s, output %s\n", (int)signature_size, (const char*)signature,
-         format == SZ_ENCRYPTION_OUTPUT___ASCII ? "ASCII" : "binary");
+  printf("signature %.*s\n", (int)signature_size, (const char*)signature);
   check(api->validateSignature(handle, signature, signature_size, error, sizeof error, &error_size) ==
             SZ_ENCRYPTION___SUCCESS,
         "its own signature is accepted");
   check(api->validateSignature(handle, (const uint8_t*)"other", 5, error, sizeof error, &error_size) ==
             SZ_ENCRYPTION___FAILED_SIGNATURE_VALIDATION,
         "another signature is refused");
-  check_round_trip(handle, api->encrypt, api->decrypt, format, value_size, "encrypt");
-  check_round_trip(handle, api->encryptDeterministic, api->decryptDeterministic, format, value_size,
-                   "encryptDeterministic");
+  check_round_trip(handle, api->encrypt, api->decrypt, value_size, "encrypt");
+  check_round_trip(handle, api->encryptDeterministic, api->decryptDeterministic, value_size, "encryptDeterministic");
   check(api->close(handle, error, sizeof error, &error_size) == SZ_ENCRYPTION___SUCCESS, "close");
 
   if (failures) fprintf(stderr, "%d check(s) failed\n", failures);

@@ -10,9 +10,7 @@
 //! The output starts with a mark for the kind of call, so a test sees a value
 //! that was never encrypted, or that was written by the other call.
 
-use sz_common::{
-    EncryptionError, OutputFormat, Result, SessionEncryption, SessionSettings, decode_hex_secret,
-};
+use sz_common::{EncryptionError, Result, SessionEncryption, SessionSettings, decode_hex_secret};
 use zeroize::Zeroizing;
 
 const SIGNATURE: &str = "DUMMY_XOR_v2.0";
@@ -97,13 +95,6 @@ impl SessionEncryption for DummySession {
         SIGNATURE
     }
 
-    fn output_format(&self) -> OutputFormat {
-        match self.key {
-            Some(_) => OutputFormat::Binary,
-            None => OutputFormat::Ascii,
-        }
-    }
-
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
         Ok(self.seal(VALUE_MARK, plaintext))
     }
@@ -148,7 +139,6 @@ mod tests {
     #[test]
     fn without_a_key_the_text_is_readable_ascii() {
         let plugin = open("");
-        assert_eq!(plugin.output_format(), OutputFormat::Ascii);
         assert_eq!(
             plugin.encrypt("{\"F\":\"5% Zoë\"}".as_bytes()).unwrap(),
             b"ENC:{\"F\":\"5%25 Zo%C3%AB\"}"
@@ -158,6 +148,5 @@ mod tests {
         for damaged in ["ENC:%", "ENC:%4", "ENC:%zz", "ENC:%é"] {
             assert!(plugin.decrypt(damaged.as_bytes()).is_err(), "{damaged}");
         }
-        assert_eq!(open("0a").output_format(), OutputFormat::Binary);
     }
 }

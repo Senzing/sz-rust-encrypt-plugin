@@ -31,7 +31,7 @@ sz_common::declare_session_interface!(AesSession);
 mod tests {
     use super::*;
     use sz_common::session_cipher::SESSION_KEY_LEN;
-    use sz_common::{OutputFormat, SessionEncryption, decode_hex_secret};
+    use sz_common::{SessionEncryption, decode_hex_secret};
 
     fn hex(byte: u8) -> String {
         format!("{byte:02x}").repeat(SESSION_KEY_LEN)
@@ -89,7 +89,6 @@ mod tests {
     fn the_stored_format_never_changes() {
         let plugin = open(1, 2, &[]).unwrap();
         assert_eq!(plugin.signature(), "AES256GCMSIV_v2_d48baca6");
-        assert_eq!(plugin.output_format(), OutputFormat::Binary);
         assert_eq!(
             plugin.encrypt_deterministic(b"data").unwrap(),
             *decode_hex_secret("6b4cd0841078caa543c61fe8e043c817cd861cfc", "pinned").unwrap()

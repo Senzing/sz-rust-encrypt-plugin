@@ -12,9 +12,9 @@
 //!
 //! - Input and output are bytes. NUL is allowed, and neither side adds a
 //!   terminator. What the output looks like is the plugin's choice.
-//! - `output_format` says whether the output is always printable ASCII. An
-//!   engine that stores text stores such output as it is and encodes any other;
-//!   it refuses output that is not what the plugin said.
+//! - Senzing tests the plugin when a session opens, and refuses one that breaks
+//!   these rules or does not return the values it encrypted. A store that keeps
+//!   text encodes the output itself, unless the test finds only printable ASCII.
 //! - When the output buffer is too small, the call returns
 //!   `SZ_ENCRYPTION___OUTPUT_BUFFER_SIZE_ERROR`, sets `*result_size` to the size
 //!   needed and writes nothing.
@@ -30,7 +30,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use zeroize::Zeroizing;
 
 /// Version of the plugin interface.
-pub const SZ_ENCRYPTION_ABI_VERSION: u32 = 3;
+pub const SZ_ENCRYPTION_ABI_VERSION: u32 = 2;
 
 /// The call succeeded.
 pub const SZ_ENCRYPTION___SUCCESS: i64 = 0;
@@ -46,11 +46,6 @@ pub const SZ_ENCRYPTION___FAILED_SIGNATURE_VALIDATION: i64 = -30;
 pub const SZ_ENCRYPTION___CANNOT_DECRYPT: i64 = -40;
 /// A service the plugin needs (such as a KMS) did not answer; retrying may work.
 pub const SZ_ENCRYPTION___UNAVAILABLE: i64 = -50;
-
-/// The output can be any bytes.
-pub const SZ_ENCRYPTION_OUTPUT___BINARY: u32 = 0;
-/// Every byte of the output is printable ASCII, 0x20 to 0x7E.
-pub const SZ_ENCRYPTION_OUTPUT___ASCII: u32 = 1;
 
 /// One setting of a session: a name and a value, NUL-terminated.
 #[repr(C)]
@@ -128,20 +123,6 @@ pub type SzEncryptionTransformFuncPtr = Option<
     ) -> i64,
 >;
 
-/// Writes `SZ_ENCRYPTION_OUTPUT___BINARY` or `SZ_ENCRYPTION_OUTPUT___ASCII`: what
-/// both encrypt calls of this handle return. It cannot change while a repository
-/// exists.
-#[allow(non_camel_case_types)]
-pub type SzEncryptionOutputFormatFuncPtr = Option<
-    unsafe extern "C" fn(
-        handle: u64,
-        format: *mut u32,
-        error: *mut libc::c_char,
-        max_error_size: libc::size_t,
-        error_size: *mut libc::size_t,
-    ) -> i64,
->;
-
 /// The table `SzEncryption_GetApi` returns. It lives as long as the library is
 /// loaded. A later version only adds members at the end, so a caller may use a
 /// table whose `abi_version` is higher than its own; `struct_size` says how many
@@ -159,7 +140,6 @@ pub struct SzEncryptionPluginApi {
     pub decrypt: SzEncryptionTransformFuncPtr,
     pub encrypt_deterministic: SzEncryptionTransformFuncPtr,
     pub decrypt_deterministic: SzEncryptionTransformFuncPtr,
-    pub output_format: SzEncryptionOutputFormatFuncPtr,
 }
 
 /// `SzEncryption_GetApi`: the table for an engine that supports interface
@@ -243,16 +223,6 @@ impl SessionSettings {
     }
 }
 
-/// What the encrypt calls of a session return.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum OutputFormat {
-    /// Any bytes.
-    Binary = SZ_ENCRYPTION_OUTPUT___BINARY,
-    /// Printable ASCII only, 0x20 to 0x7E.
-    Ascii = SZ_ENCRYPTION_OUTPUT___ASCII,
-}
-
 /// An encryption provider opened by one session, holding that session's keys.
 ///
 /// The keys must be cleared when the value is dropped.
@@ -274,10 +244,6 @@ pub trait SessionEncryption: Send + Sync + Sized + 'static {
             })
         }
     }
-
-    /// What both encrypt functions return. Say `Ascii` only when no input can
-    /// make them return another byte: the engine refuses such output.
-    fn output_format(&self) -> OutputFormat;
 
     /// Encrypt a value that is only read back. Equal inputs should give
     /// different outputs.
@@ -542,27 +508,6 @@ unsafe extern "C" fn validate_signature<P: SessionPlugin>(
     }
 }
 
-unsafe extern "C" fn output_format<P: SessionPlugin>(
-    handle: u64,
-    format: *mut u32,
-    error: *mut libc::c_char,
-    max_error_size: libc::size_t,
-    error_size: *mut libc::size_t,
-) -> i64 {
-    // SAFETY: the interface requires valid pointers; null ones are refused.
-    unsafe {
-        run(error, max_error_size, error_size, || {
-            if format.is_null() {
-                return Err(EncryptionError::InvalidInput {
-                    message: "the format is null".to_string(),
-                });
-            }
-            *format = P::sessions().get(handle)?.output_format() as u32;
-            Ok(())
-        })
-    }
-}
-
 /// Which of the four transforms a table entry runs.
 trait Transform<P> {
     fn apply(provider: &P, input: &[u8]) -> Result<Vec<u8>>;
@@ -622,7 +567,6 @@ pub const fn session_api<P: SessionPlugin>() -> SzEncryptionPluginApi {
         decrypt: Some(transform::<P, Decrypt>),
         encrypt_deterministic: Some(transform::<P, EncryptDeterministic>),
         decrypt_deterministic: Some(transform::<P, DecryptDeterministic>),
-        output_format: Some(output_format::<P>),
     }
 }
 
