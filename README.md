@@ -62,7 +62,8 @@ buffer must follow the rule above. A plugin that fails is refused.
 
 The same test shows whether the output is printable ASCII (0x20 to 0x7E). For a store with text columns, Senzing keeps
 such output as it is and base64-encodes any other. A new repository records which, so a plugin's output must not change
-from one to the other while the repository exists.
+from one to the other while the repository exists: where it was ASCII, a value that comes out as anything else is refused
+and not stored.
 
 | Code | Meaning |
 | --- | --- |
