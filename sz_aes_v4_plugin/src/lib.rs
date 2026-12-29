@@ -20,8 +20,7 @@ use aes::cipher::block_padding::Pkcs7;
 use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sz_common::{
-    EncryptionError, OutputFormat, Result, SecretBytes, SessionEncryption, SessionSettings,
-    decode_hex_key,
+    EncryptionError, Result, SecretBytes, SessionEncryption, SessionSettings, decode_hex_key,
 };
 use zeroize::Zeroizing;
 
@@ -59,10 +58,6 @@ impl SessionEncryption for AesV4 {
 
     fn signature(&self) -> &str {
         SIGNATURE
-    }
-
-    fn output_format(&self) -> OutputFormat {
-        OutputFormat::Ascii
     }
 
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
@@ -171,9 +166,8 @@ mod tests {
     }
 
     #[test]
-    fn output_is_the_ascii_it_claims_to_be() {
+    fn output_is_printable_ascii() {
         let plugin = open(KEY, IV).unwrap();
-        assert_eq!(plugin.output_format(), OutputFormat::Ascii);
         for len in 0..200 {
             let value = "é".repeat(len);
             let stored = plugin.encrypt(value.as_bytes()).unwrap();

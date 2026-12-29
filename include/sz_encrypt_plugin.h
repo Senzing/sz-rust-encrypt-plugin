@@ -14,7 +14,7 @@
 /**
  * Version of the plugin interface.
  */
-#define SZ_ENCRYPTION_ABI_VERSION 3
+#define SZ_ENCRYPTION_ABI_VERSION 2
 
 /**
  * The call succeeded.
@@ -50,16 +50,6 @@
  * A service the plugin needs (such as a KMS) did not answer; retrying may work.
  */
 #define SZ_ENCRYPTION___UNAVAILABLE -50
-
-/**
- * The output can be any bytes.
- */
-#define SZ_ENCRYPTION_OUTPUT___BINARY 0
-
-/**
- * Every byte of the output is printable ASCII, 0x20 to 0x7E.
- */
-#define SZ_ENCRYPTION_OUTPUT___ASCII 1
 
 /**
  * One setting of a session: a name and a value, NUL-terminated.
@@ -117,17 +107,6 @@ typedef int64_t (*SzEncryptionTransformFuncPtr)(uint64_t handle,
                                                 size_t *error_size);
 
 /**
- * Writes `SZ_ENCRYPTION_OUTPUT___BINARY` or `SZ_ENCRYPTION_OUTPUT___ASCII`: what
- * both encrypt calls of this handle return. It cannot change while a repository
- * exists.
- */
-typedef int64_t (*SzEncryptionOutputFormatFuncPtr)(uint64_t handle,
-                                                   uint32_t *format,
-                                                   char *error,
-                                                   size_t max_error_size,
-                                                   size_t *error_size);
-
-/**
  * The table `SzEncryption_GetApi` returns. It lives as long as the library is
  * loaded. A later version only adds members at the end, so a caller may use a
  * table whose `abi_version` is higher than its own; `struct_size` says how many
@@ -145,7 +124,6 @@ typedef struct SzEncryptionPluginApi {
   SzEncryptionTransformFuncPtr decrypt;
   SzEncryptionTransformFuncPtr encryptDeterministic;
   SzEncryptionTransformFuncPtr decryptDeterministic;
-  SzEncryptionOutputFormatFuncPtr outputFormat;
 } SzEncryptionPluginApi;
 
 /**

@@ -13,6 +13,4 @@ pub mod session_interface;
 pub use errors::{EncryptionError, Result};
 pub use hex::{SecretBytes, decode_hex_key, decode_hex_secret};
 pub use key_ring::KeyRing;
-pub use session_interface::{
-    CParameterList, CParameterTuple, OutputFormat, SessionEncryption, SessionSettings,
-};
+pub use session_interface::{CParameterList, CParameterTuple, SessionEncryption, SessionSettings};
