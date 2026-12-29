@@ -163,6 +163,7 @@ Add to Senzing configuration:
 This plugin is a **reference implementation**, intended as a starting point for writing your own AES plugin. It is not a production cipher.
 
 - **Fixed IV in both modes**: `encrypt()` delegates to `encrypt_deterministic()`, so identical plaintexts always produce identical ciphertexts. Reusing a fixed IV across many AES-CBC encryptions leaks pattern information at the block level. A production AES plugin should generate a fresh random IV inside `encrypt()` and reserve the fixed IV for `encrypt_deterministic()` only.
+- **No authentication**: AES-CBC ciphertext is not authenticated, so an edited value is not reliably detected: it can decrypt to different data without an error. Use the post-quantum plugin where that matters.
 - **Key management**: Key material is loaded from environment variables (`SZ_AES_KEY`, `SZ_AES_IV`). A production deployment should integrate with a real KMS / secrets store rather than environment variables.
 - **Memory safety**: All sensitive data is automatically cleared via `zeroize` on `close` and `Drop`.
 - **Timing attacks**: No constant-time guarantees beyond what the underlying `aes` crate provides.
