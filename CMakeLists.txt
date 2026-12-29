@@ -36,7 +36,7 @@ add_custom_target(run_aes_test
     DEPENDS rust_plugins
 )
 add_custom_target(run_aes_v4_test
-    COMMAND test_plugin ${aes_v4_LIB} ENCRYPTION_KEY=${TEST_KEY} ENCRYPTION_INITIALIZATION_VECTOR=${TEST_IV}
+    COMMAND test_plugin ${aes_v4_LIB} --text ENCRYPTION_KEY=${TEST_KEY} ENCRYPTION_INITIALIZATION_VECTOR=${TEST_IV}
     DEPENDS rust_plugins
 )
 add_custom_target(run_dummy_test
