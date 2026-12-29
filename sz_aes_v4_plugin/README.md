@@ -25,6 +25,6 @@ As in V4, a value must be UTF-8 text, and one NUL byte at its end is dropped.
 They cannot be fixed without encrypting the data again:
 
 - One fixed IV: equal values look equal in every field, and so do equal beginnings of values.
-- No authentication: an edited value can give wrong data without an error. A wrong key is noticed because the result
-  is not UTF-8 text.
+- No authentication: an edited value can give wrong data without an error. A wrong key is noticed because the
+  result is almost never UTF-8 text.
 - The signature names only the format, so it does not notice another key or IV.

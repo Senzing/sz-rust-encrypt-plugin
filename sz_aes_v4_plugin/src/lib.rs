@@ -13,7 +13,7 @@
 //! Format: `ENC:` and the standard Base64 of
 //! `IV (16) || AES-256-CBC(value, PKCS#7 padding)`. An empty value is `ENC:`.
 //! Both kinds of call give the same output. A value is UTF-8 text; what does
-//! not decrypt to that is refused, which is how a wrong key is noticed.
+//! not decrypt to that is refused, which is how a wrong key is noticed (almost always).
 
 use aes::Aes256;
 use aes::cipher::block_padding::Pkcs7;
