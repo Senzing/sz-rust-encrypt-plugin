@@ -7,20 +7,26 @@
 //! ```
 //!
 //! `rewrap` reads the current `SZ_PQ_DECAP_KEY` and `SZ_PQ_WRAPPED_KEY` from
-//! the environment, so existing data stays readable after a key-pair rotation.
-//! `wrap` and `rewrap` print the plugin signature for the data key on stderr;
-//! every Senzing process sharing a repository must show the same one.
+//! this tool's environment, so existing data stays readable after a key-pair
+//! rotation. `wrap` and `rewrap` print, on stderr, the signature of a repository
+//! whose hash key is that data key. The plugin itself reads no environment: its
+//! keys are settings (README).
 
-use aes_gcm_siv::Aes256GcmSiv;
-use aes_gcm_siv::aead::KeyInit;
 use std::env::VarError;
 use std::process::ExitCode;
+use sz_common::decode_hex_secret;
+use sz_common::session_cipher::signature_of;
+use sz_pq_encrypt_plugin::SIGNATURE_PREFIX;
 use sz_pq_encrypt_plugin::key_wrap::{
-    DataKey, decode_hex_secret, generate_data_key, generate_keypair, key_check_value,
-    rewrap_data_key, to_hex, unwrap_data_key, wrap_data_key,
+    DataKey, generate_data_key, generate_keypair, rewrap_data_key, to_hex, unwrap_data_key,
+    wrap_data_key,
 };
-use sz_pq_encrypt_plugin::{ENV_DECAP_KEY, ENV_WRAPPED_KEY, SIGNATURE_PREFIX};
 use zeroize::Zeroizing;
+
+/// The decapsulation key seed: the setting `ENCRYPTION_KEY`.
+const ENV_DECAP_KEY: &str = "SZ_PQ_DECAP_KEY";
+/// A wrapped key: the setting `ENCRYPTION_WRAPPED_KEY` or `ENCRYPTION_HASH_KEY`.
+const ENV_WRAPPED_KEY: &str = "SZ_PQ_WRAPPED_KEY";
 
 fn usage() -> ExitCode {
     eprintln!("usage: sz_pq_keytool keygen");
@@ -35,7 +41,7 @@ fn keygen() -> Result<(), String> {
     let (seed, ek) = generate_keypair().map_err(|e| e.to_string())?;
     println!("{ENV_DECAP_KEY}={}", Zeroizing::new(to_hex(&seed)).as_str());
     println!("SZ_PQ_ENCAP_KEY={}", to_hex(&ek));
-    eprintln!("note: {ENV_DECAP_KEY} is private; give it only to the Senzing processes.");
+    eprintln!("note: {ENV_DECAP_KEY} is private: it is the setting ENCRYPTION_KEY.");
     Ok(())
 }
 
@@ -51,9 +57,8 @@ fn env_hex(name: &str) -> Result<Zeroizing<Vec<u8>>, String> {
 }
 
 fn print_signature(data_key: &DataKey) -> Result<(), String> {
-    let cipher = Aes256GcmSiv::new((&***data_key).into());
-    let kcv = key_check_value(&cipher).map_err(|e| e.to_string())?;
-    eprintln!("note: plugin signature for this data key: {SIGNATURE_PREFIX}{kcv}");
+    let signature = signature_of(SIGNATURE_PREFIX, data_key).map_err(|e| e.to_string())?;
+    eprintln!("note: signature of a repository with this hash key: {signature}");
     Ok(())
 }
 
@@ -63,8 +68,9 @@ fn wrap(encap_hex: &str) -> Result<(), String> {
     let wrapped = wrap_data_key(&ek, &data_key).map_err(|e| e.to_string())?;
     println!("{ENV_WRAPPED_KEY}={}", to_hex(&wrapped));
     eprintln!(
-        "note: wrapped a NEW random data key. Wrap once and give every Senzing \
-         process the same {ENV_WRAPPED_KEY}; use `rewrap` to rotate the key pair."
+        "note: wrapped a NEW random data key. A repository needs two, for \
+         ENCRYPTION_WRAPPED_KEY and ENCRYPTION_HASH_KEY; every session on it must \
+         use the same ones. Use `rewrap` to rotate the key pair."
     );
     print_signature(&data_key)
 }

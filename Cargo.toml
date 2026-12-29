@@ -2,6 +2,7 @@
 members = [
     "sz_common",
     "sz_aes_plugin",
+    "sz_aes_v4_plugin",
     "sz_dummy_plugin",
     "sz_pq_plugin"
 ]

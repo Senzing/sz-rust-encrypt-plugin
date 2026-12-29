@@ -1,6 +1,5 @@
-//! The stored format of the AES and post-quantum plugins' per-session form:
-//! AES-256-GCM-SIV (RFC 8452) under two keys. The plugins differ only in how
-//! they get the keys.
+//! The stored format of the AES and post-quantum plugins: AES-256-GCM-SIV
+//! (RFC 8452) under two keys. The plugins differ only in how they get the keys.
 //!
 //! - Values: `key ID (1) || nonce (12) || ciphertext || tag (16)` with a random
 //!   nonce, under the value key, which can be replaced while the repository is
@@ -13,10 +12,9 @@
 //! stored value shows its exact length.
 
 use crate::key_ring::SETTING_PREVIOUS_KEYS;
-use crate::{EncryptionError, KeyRing, Result, SessionSettings};
+use crate::{EncryptionError, KeyRing, Result, SecretBytes, SessionSettings};
 use aes_gcm_siv::aead::{Aead, Generate, KeyInit, Payload};
 use aes_gcm_siv::{Aes256GcmSiv, Nonce};
-use zeroize::Zeroizing;
 
 pub const SESSION_KEY_LEN: usize = 32;
 const NONCE_LEN: usize = 12;
@@ -25,8 +23,7 @@ const AAD_DETERMINISTIC: &[u8] = b"sz_session/v2/deterministic";
 const AAD_VALUE: &[u8] = b"sz_session/v2/value/";
 const AAD_KEY_CHECK: &[u8] = b"sz_session/v2/key-check";
 
-/// A key on the heap, so moves copy only the pointer; cleared on drop.
-pub type SessionKey = Box<Zeroizing<[u8; SESSION_KEY_LEN]>>;
+pub type SessionKey = SecretBytes<SESSION_KEY_LEN>;
 
 /// Boxed for the same reason: it holds the key schedule.
 type Cipher = Box<Aes256GcmSiv>;
@@ -55,6 +52,13 @@ fn open_sealed(cipher: &Aes256GcmSiv, nonce: &Nonce, aad: &[u8], msg: &[u8]) -> 
         .map_err(|_| EncryptionError::DecryptionFailed {
             message: "authentication failed (wrong key or corrupted data)".to_string(),
         })
+}
+
+/// The signature of a repository whose hash key is `hash_key`: the plugin's
+/// prefix and a check value of the key, which does not disclose it.
+pub fn signature_of(prefix: &str, hash_key: &SessionKey) -> Result<String> {
+    let cipher = Box::new(Aes256GcmSiv::new((&***hash_key).into()));
+    Ok(format!("{prefix}{}", key_check_value(&cipher)?))
 }
 
 /// Eight hex characters that name a key without disclosing it.
@@ -90,7 +94,7 @@ impl SessionCipher {
             value_cipher(text, SETTING_PREVIOUS_KEYS)
         })?;
         let hash_key = Box::new(Aes256GcmSiv::new((&**hash).into()));
-        let signature = format!("{signature_prefix}{}", key_check_value(&hash_key)?);
+        let signature = signature_of(signature_prefix, &hash)?;
         Ok(Self {
             value_keys,
             hash_key,
@@ -151,6 +155,9 @@ macro_rules! session_cipher_provider {
             }
             fn signature(&self) -> &str {
                 self.0.signature()
+            }
+            fn output_format(&self) -> $crate::OutputFormat {
+                $crate::OutputFormat::Binary
             }
             fn encrypt(&self, plaintext: &[u8]) -> $crate::Result<Vec<u8>> {
                 self.0.encrypt(plaintext)

@@ -18,7 +18,7 @@ use aes_gcm_siv::aead::{Aead, KeyInit, Payload};
 use aes_gcm_siv::{Aes256GcmSiv, Nonce};
 use ml_kem::kem::{Decapsulate, Encapsulate, Kem, KeyExport, TryKeyInit};
 use ml_kem::{MlKem1024, Seed};
-use sz_common::{EncryptionError, Result};
+use sz_common::{EncryptionError, Result, SecretBytes};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Size of the AES-256 data key in bytes.
@@ -33,15 +33,11 @@ pub const KEM_CT_LEN: usize = 1568;
 pub const TAG_LEN: usize = 16;
 /// Size of a wrapped data key.
 pub const WRAPPED_KEY_LEN: usize = KEM_CT_LEN + DATA_KEY_LEN + TAG_LEN;
-/// Hex characters of the key check value appended to the plugin signature.
-pub const KEY_CHECK_HEX_LEN: usize = 8;
 
 const WRAP_LABEL: &[u8] = b"sz_pq_plugin/v1/data-key-wrap";
-const KEY_CHECK_LABEL: &[u8] = b"sz_pq_plugin/v1/key-check";
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
-/// A data key on the heap, so moves copy only the pointer; wiped on drop.
-pub type DataKey = Box<Zeroizing<[u8; DATA_KEY_LEN]>>;
+pub type DataKey = SecretBytes<DATA_KEY_LEN>;
 
 type EncapsulationKey = ml_kem::EncapsulationKey<MlKem1024>;
 type DecapsulationKey = ml_kem::DecapsulationKey<MlKem1024>;
@@ -63,32 +59,7 @@ fn new_data_key() -> DataKey {
     Box::new(Zeroizing::new([0u8; DATA_KEY_LEN]))
 }
 
-/// Decode hex into an exact-size, wiped-on-drop buffer.
-///
-/// Unlike `sz_common::parse_hex_string`, the buffer never reallocates (so no
-/// unwiped partial copies are freed), only ASCII hex digits are accepted, and
-/// error messages never contain the value. `name` labels the value in errors.
-pub fn decode_hex_secret(hex: &str, name: &str) -> Result<Zeroizing<Vec<u8>>> {
-    let digits = hex.as_bytes();
-    if digits.is_empty() || digits.len() & 1 != 0 {
-        return Err(init_error(format!(
-            "{name} must be a non-empty, even number of hex characters"
-        )));
-    }
-    let mut out = Zeroizing::new(Vec::with_capacity(digits.len() / 2));
-    for pair in digits.as_chunks::<2>().0 {
-        let nibble = |c: u8| {
-            char::from(c)
-                .to_digit(16)
-                .ok_or_else(|| init_error(format!("{name} contains a non-hex character")))
-        };
-        let byte = (nibble(pair[0])? << 4) | nibble(pair[1])?;
-        out.push(u8::try_from(byte).map_err(|_| init_error(format!("{name} is not hex")))?);
-    }
-    Ok(out)
-}
-
-/// Lower-case hex encoding (for the key tool's output and key check values).
+/// Lower-case hex encoding, for the key tool's output.
 pub fn to_hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -202,28 +173,12 @@ pub fn rewrap_data_key(decap_seed: &[u8], wrapped: &[u8], new_encap_key: &[u8]) 
     wrap_data_key(new_encap_key, &data_key)
 }
 
-/// Key check value: identifies a data key without revealing it.
-///
-/// It is the first bytes of an AES-256-GCM-SIV tag over an empty message with
-/// its own associated data, so it is never a valid field ciphertext.
-pub fn key_check_value(cipher: &Aes256GcmSiv) -> Result<String> {
-    let tag = cipher
-        .encrypt(
-            &Nonce::default(),
-            Payload {
-                msg: b"",
-                aad: KEY_CHECK_LABEL,
-            },
-        )
-        .map_err(|_| init_error("Key check value failed"))?;
-    Ok(to_hex(&tag[..KEY_CHECK_HEX_LEN / 2]))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use ml_kem::FromSeed;
     use sha3::{Digest, Sha3_256};
+    use sz_common::decode_hex_secret;
 
     /// Seed of the IETF LAMPS ML-KEM-1024 example private key
     /// (draft-ietf-lamps-kyber-certificates): bytes 0x00..=0x3f.
@@ -334,36 +289,9 @@ mod tests {
     }
 
     #[test]
-    fn test_key_check_value() {
-        let key = generate_data_key();
-        let kcv = |k: &DataKey| key_check_value(&Aes256GcmSiv::new((&***k).into())).unwrap();
-        let a = kcv(&key);
-        assert_eq!(a.len(), KEY_CHECK_HEX_LEN);
-        assert_eq!(a, kcv(&key));
-        assert_ne!(a, kcv(&generate_data_key()));
-    }
-
-    #[test]
-    fn test_hex_round_trip_and_strictness() {
+    fn test_to_hex() {
         assert_eq!(to_hex(&[0x00, 0x0a, 0xff]), "000aff");
         assert_eq!(to_hex(&[]), "");
-        assert_eq!(
-            *decode_hex_secret("000aFF", "x").unwrap(),
-            vec![0x00, 0x0a, 0xff]
-        );
-        for bad in ["", "abc", "+f", "0g", " 0", "éé"] {
-            let err = decode_hex_secret(bad, "SECRET_NAME")
-                .unwrap_err()
-                .to_string();
-            assert!(err.contains("SECRET_NAME"), "{bad}: {err}");
-            assert!(bad.is_empty() || !err.contains(bad), "value echoed: {err}");
-        }
-        let decoded = decode_hex_secret(&"ab".repeat(64), "x").unwrap();
-        assert_eq!(
-            decoded.capacity(),
-            64,
-            "buffer must not over-allocate or regrow"
-        );
     }
 
     const KNOWN_WRAPPED_KEY: &str = "\

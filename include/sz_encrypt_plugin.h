@@ -12,23 +12,9 @@
 #include <stdint.h>
 
 /**
- * Error codes from the Senzing encryption plugin specification.
- * See: <https://github.com/Senzing/senzing-data-encryption-specification/blob/main/src/interface/g2EncryptionPluginInterface_defs.h>
+ * Version of the plugin interface.
  */
-#define G2_ENCRYPTION_PLUGIN___SUCCESS 0
-
-#define G2_ENCRYPTION_PLUGIN___SIMPLE_ERROR -1
-
-#define G2_ENCRYPTION_PLUGIN___OUTPUT_BUFFER_SIZE_ERROR -5
-
-#define G2_ENCRYPTION_PLUGIN___CRITICAL_ERROR -20
-
-#define G2_ENCRYPTION_PLUGIN___FAILED_SIGNATURE_VALIDATION -30
-
-/**
- * Version of the per-session interface.
- */
-#define SZ_ENCRYPTION_ABI_VERSION 2
+#define SZ_ENCRYPTION_ABI_VERSION 3
 
 /**
  * The call succeeded.
@@ -66,7 +52,17 @@
 #define SZ_ENCRYPTION___UNAVAILABLE -50
 
 /**
- * FFI-compatible parameter tuple matching `CParameterTuple` from the Senzing spec.
+ * The output can be any bytes.
+ */
+#define SZ_ENCRYPTION_OUTPUT___BINARY 0
+
+/**
+ * Every byte of the output is printable ASCII, 0x20 to 0x7E.
+ */
+#define SZ_ENCRYPTION_OUTPUT___ASCII 1
+
+/**
+ * One setting of a session: a name and a value, NUL-terminated.
  */
 typedef struct CParameterTuple {
   const char *paramName;
@@ -74,68 +70,12 @@ typedef struct CParameterTuple {
 } CParameterTuple;
 
 /**
- * FFI-compatible parameter list matching `CParameterList` from the Senzing spec.
+ * The settings of a session.
  */
 typedef struct CParameterList {
   struct CParameterTuple *paramTuples;
   size_t numParameters;
 } CParameterList;
-
-typedef int64_t (*G2EncryptionPluginInitPluginFuncPtr)(const struct CParameterList*,
-                                                       char*,
-                                                       size_t,
-                                                       size_t*);
-
-typedef int64_t (*G2EncryptionPluginClosePluginFuncPtr)(char*, size_t, size_t*);
-
-typedef int64_t (*G2EncryptionPluginGetSignatureFuncPtr)(char*,
-                                                         size_t,
-                                                         size_t*,
-                                                         char*,
-                                                         size_t,
-                                                         size_t*);
-
-typedef int64_t (*G2EncryptionPluginValidateSignatureCompatibilityFuncPtr)(const char*,
-                                                                           size_t,
-                                                                           char*,
-                                                                           size_t,
-                                                                           size_t*);
-
-typedef int64_t (*G2EncryptionPluginEncryptDataFieldFuncPtr)(const char*,
-                                                             size_t,
-                                                             char*,
-                                                             size_t,
-                                                             size_t*,
-                                                             char*,
-                                                             size_t,
-                                                             size_t*);
-
-typedef int64_t (*G2EncryptionPluginDecryptDataFieldFuncPtr)(const char*,
-                                                             size_t,
-                                                             char*,
-                                                             size_t,
-                                                             size_t*,
-                                                             char*,
-                                                             size_t,
-                                                             size_t*);
-
-typedef int64_t (*G2EncryptionPluginEncryptDataFieldDeterministicFuncPtr)(const char*,
-                                                                          size_t,
-                                                                          char*,
-                                                                          size_t,
-                                                                          size_t*,
-                                                                          char*,
-                                                                          size_t,
-                                                                          size_t*);
-
-typedef int64_t (*G2EncryptionPluginDecryptDataFieldDeterministicFuncPtr)(const char*,
-                                                                          size_t,
-                                                                          char*,
-                                                                          size_t,
-                                                                          size_t*,
-                                                                          char*,
-                                                                          size_t,
-                                                                          size_t*);
 
 typedef int64_t (*SzEncryptionOpenFuncPtr)(const struct CParameterList *settings,
                                            uint64_t *handle,
@@ -177,6 +117,17 @@ typedef int64_t (*SzEncryptionTransformFuncPtr)(uint64_t handle,
                                                 size_t *error_size);
 
 /**
+ * Writes `SZ_ENCRYPTION_OUTPUT___BINARY` or `SZ_ENCRYPTION_OUTPUT___ASCII`: what
+ * both encrypt calls of this handle return. It cannot change while a repository
+ * exists.
+ */
+typedef int64_t (*SzEncryptionOutputFormatFuncPtr)(uint64_t handle,
+                                                   uint32_t *format,
+                                                   char *error,
+                                                   size_t max_error_size,
+                                                   size_t *error_size);
+
+/**
  * The table `SzEncryption_GetApi` returns. It lives as long as the library is
  * loaded. A later version only adds members at the end, so a caller may use a
  * table whose `abi_version` is higher than its own; `struct_size` says how many
@@ -194,6 +145,7 @@ typedef struct SzEncryptionPluginApi {
   SzEncryptionTransformFuncPtr decrypt;
   SzEncryptionTransformFuncPtr encryptDeterministic;
   SzEncryptionTransformFuncPtr decryptDeterministic;
+  SzEncryptionOutputFormatFuncPtr outputFormat;
 } SzEncryptionPluginApi;
 
 /**

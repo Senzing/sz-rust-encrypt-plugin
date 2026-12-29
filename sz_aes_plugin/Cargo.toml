@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 rust-version.workspace = true
-description = "AES-256-CBC encryption plugin for Senzing"
+description = "AES-256-GCM-SIV encryption plugin for Senzing"
 
 [lib]
 name = "sz_aes_encrypt_plugin"
@@ -12,13 +12,3 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 sz_common = { workspace = true, features = ["session-cipher"] }
-aes = { workspace = true }
-cbc = { workspace = true }
-base64 = { workspace = true }
-zeroize = { workspace = true }
-libc = { workspace = true }
-
-# libc is used by the code that sz_common::declare_c_interface! expands into this crate;
-# cargo-machete cannot see macro-expanded uses.
-[package.metadata.cargo-machete]
-ignored = ["libc"]

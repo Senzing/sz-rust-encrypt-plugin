@@ -76,16 +76,17 @@ pub enum EncryptionError {
     ///
     /// This occurs when signature validation fails, indicating that the
     /// plugin cannot handle data encrypted by a different implementation.
-    #[error("Invalid signature: {signature}")]
+    /// The text gives only the size: the signature comes from the repository and
+    /// could be anything.
+    #[error("the stored signature ({length} bytes) belongs to another key or format")]
     InvalidSignature {
-        /// The signature that failed validation
-        signature: String,
+        /// The size of the signature that failed validation
+        length: usize,
     },
 
     /// A service the plugin needs, such as a KMS, did not answer.
     ///
-    /// Retrying may work. The original interface has no code for it and reports
-    /// a simple error.
+    /// Retrying may work.
     #[error("Unavailable: {message}")]
     Unavailable {
         /// What could not be reached
@@ -101,39 +102,6 @@ pub enum EncryptionError {
         /// Detailed description of the internal error
         message: String,
     },
-}
-
-/// Error codes from the Senzing encryption plugin specification.
-/// See: <https://github.com/Senzing/senzing-data-encryption-specification/blob/main/src/interface/g2EncryptionPluginInterface_defs.h>
-pub const G2_ENCRYPTION_PLUGIN___SUCCESS: i64 = 0;
-pub const G2_ENCRYPTION_PLUGIN___SIMPLE_ERROR: i64 = -1;
-pub const G2_ENCRYPTION_PLUGIN___OUTPUT_BUFFER_SIZE_ERROR: i64 = -5;
-pub const G2_ENCRYPTION_PLUGIN___CRITICAL_ERROR: i64 = -20;
-pub const G2_ENCRYPTION_PLUGIN___FAILED_SIGNATURE_VALIDATION: i64 = -30;
-
-impl EncryptionError {
-    /// Convert the error to a Senzing-spec C error code (`int64_t`).
-    ///
-    /// Maps internal error variants to the codes defined in
-    /// `g2EncryptionPluginInterface_defs.h`.
-    pub fn to_error_code(&self) -> i64 {
-        match self {
-            EncryptionError::BufferTooSmall { .. } => {
-                G2_ENCRYPTION_PLUGIN___OUTPUT_BUFFER_SIZE_ERROR
-            }
-            EncryptionError::InvalidSignature { .. } => {
-                G2_ENCRYPTION_PLUGIN___FAILED_SIGNATURE_VALIDATION
-            }
-            EncryptionError::NotInitialized | EncryptionError::Internal { .. } => {
-                G2_ENCRYPTION_PLUGIN___CRITICAL_ERROR
-            }
-            EncryptionError::InvalidInput { .. }
-            | EncryptionError::EncryptionFailed { .. }
-            | EncryptionError::DecryptionFailed { .. }
-            | EncryptionError::Unavailable { .. }
-            | EncryptionError::InitializationFailed { .. } => G2_ENCRYPTION_PLUGIN___SIMPLE_ERROR,
-        }
-    }
 }
 
 /// Convenient Result type alias for encryption operations.
