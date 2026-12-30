@@ -274,11 +274,17 @@ struct Sessions<P> {
     last_handle: u64,
 }
 
+/// Room in the table from the start, for more sessions than an engine is expected
+/// to have open at once. The table then does not move in memory while they open:
+/// `ThreadSanitizer` does not see the lock in here, as a plugin is not built with
+/// it, and takes such a move for a data race of the engine. More sessions work.
+const ROOM_FOR_SESSIONS: usize = 1024;
+
 impl<P> Default for SessionTable<P> {
     fn default() -> Self {
         Self {
             sessions: RwLock::new(Sessions {
-                open: HashMap::new(),
+                open: HashMap::with_capacity(ROOM_FOR_SESSIONS),
                 last_handle: 0,
             }),
         }
