@@ -17,6 +17,8 @@ All notable changes to this project will be documented in this file.
 - `sz_aes_v4_plugin`: the V4 AES example plugin's format (key, output and signature unchanged) through the interface of
   V5. Its tests hold values that the released v0.6.1 plugin wrote.
 - README: how to move a V4 plugin to V5, and what the stored values disclose.
+- Room for 1,024 open sessions from the start, so that opening one does not move the table of sessions. ThreadSanitizer
+  took the move for a data race of the engine that loads the plugin. More sessions still work.
 - `examples/test_plugin.c` replaces the three C examples: it loads any plugin with `dlopen`, as Senzing does.
 
 ### Security
