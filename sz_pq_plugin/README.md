@@ -120,7 +120,9 @@ Notes:
 - The wrapped key is confidential without the decapsulation key, but it is
   not authenticated: anyone with the public key can make a valid one. Store
   and ship it where it cannot be tampered with. (A substituted key changes the
-  signature, so an existing repository refuses it.)
+  signature, so an existing repository refuses it, unless the attacker can also
+  edit the signature stored in the repository. A new repository has none to
+  compare with.)
 - Keys come only from the environment. The engine's `DATA_ENCRYPTION` key and
   IV settings are ignored.
 - Wrapped key layout: `ML-KEM-1024 ciphertext (1568) ‖ AES-256-GCM-SIV(shared
